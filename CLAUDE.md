@@ -76,7 +76,7 @@ Status: **Done**, **Partial** or **Planned**. Section 10 gives the order.
 | Database ingestion | MySQL first; read-only access | Partial: engine factory only, never tested live |
 | Data profiling | Dimensions, types, missing values, duplicates | Done |
 | Data cleaning | Optional steps with a change report | Done (basic) |
-| Data transformation | Dates, currency, percentages, numeric text | Planned |
+| Data transformation | Dates, AED and USD amounts, percentages, numeric text, identifiers | Done |
 | KPIs and dashboards | KPI cards, trends, filters, period comparison | Partial: one histogram, one category chart |
 | Sales analytics | Revenue, orders, average order value, top products and regions | Planned |
 | Finance analytics | Revenue, costs, margins, budget versus actual | Planned |
@@ -120,6 +120,12 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | AI receives summaries, not raw rows | Privacy, cost and accuracy |
 | Uploads stay in memory | No customer data is left on disk |
 | `.xls` is rejected with instructions | It would need another dependency |
+| Conversions run before cleaning | Filling gaps first would put `Unknown` into amount columns |
+| Conversions are suggested, never automatic | A wrong guess would silently change business numbers |
+| Each currency gets its own column (`Price_AED`) | Different currencies cannot be added together by accident |
+| Percentages are stored as fractions (`12.5%` is `0.125`) | Matches how Excel stores them |
+| `<column>_original` is kept when any value fails | Nothing is lost, and failed rows do not look like duplicates |
+| Codes such as `00123` are loaded as text | Leading zeros cannot be recovered later |
 
 ### Decisions still open
 
@@ -164,6 +170,7 @@ AI_Business_Intelligence_Copilot/
 ├── src/
 │   ├── __init__.py
 │   ├── data_loader.py
+│   ├── transformer.py
 │   ├── data_cleaner.py
 │   ├── analytics.py
 │   └── ai_analyst.py
@@ -171,8 +178,10 @@ AI_Business_Intelligence_Copilot/
 │   └── app.py
 ├── tests/
 │   ├── test_data_loader.py
+│   ├── test_transformer.py
 │   ├── test_data_cleaner.py
-│   └── test_analytics.py
+│   ├── test_analytics.py
+│   └── test_app.py
 ├── .env.example
 ├── .gitignore
 ├── CLAUDE.md
@@ -181,27 +190,35 @@ AI_Business_Intelligence_Copilot/
 ```
 
 ```
-upload -> data_loader -> data_cleaner (optional) -> analytics -> dashboard
-                                                        |
-                                                        +-> ai_analyst -> Claude (later)
+upload -> data_loader -> transformer -> data_cleaner -> analytics -> dashboard
+                         (optional)     (optional)          |
+                                                            +-> ai_analyst -> Claude (later)
 ```
 
 | Module | Responsibility | Must not |
 |---|---|---|
-| `src/data_loader.py` | File bytes to DataFrame, `DataLoadError`, `create_mysql_engine()` | Clean or analyse data |
+| `src/data_loader.py` | File bytes to DataFrame, protecting codes; `DataLoadError`; `create_mysql_engine()` | Clean or analyse data |
+| `src/transformer.py` | `detect_column_types()`, `find_format()`, and `apply_conversions(df, conversions)`, which returns a `TransformResult` | Change its input, guess, or drop rows |
 | `src/data_cleaner.py` | `clean_data(df, CleaningOptions)` returns `(copy, report)` | Change its input |
 | `src/analytics.py` | Overview, column profile, numeric summary, category totals | Import Streamlit or AI code |
 | `src/ai_analyst.py` | API key check; formats summaries as prompt context | Calculate metrics or receive raw rows |
 | `dashboard/app.py` | Layout, widgets, session state, charts | Contain business calculations |
 
-Add a new module when a feature has its own responsibility (for example
-`src/transformer.py`), not before it is needed.
+Add a new module when a feature has its own responsibility, not before it is
+needed.
 
 ### Behaviour worth knowing
 
 - Streamlit reruns `app.py` on every interaction. Results that must survive go in
-  `st.session_state`; changing the file or sheet discards the cleaned data.
-- Cleaning always starts from the original data, not from an earlier cleaned copy.
+  `st.session_state`; changing the file or sheet discards conversions and cleaning.
+- Results are always rebuilt from the original: conversions first, then cleaning.
+  Changing a conversion repeats the active cleaning with the same options.
+- Splitting a column by currency leaves expected gaps. `CleaningOptions.expected_gaps`
+  stops cleaning from filling them with a median or dropping their rows.
+- Plotly's `s` number format shows 0.3 as `300m`. Use the format constants in
+  `app.py` for chart labels.
+- Never use `pd.to_datetime` without a format: it reads `03/04/2026` as 4 March.
+- Excel cells are read with `dtype=object`, and the loader then infers the types.
 - Elements that appear only sometimes above `st.tabs` must sit in an
   always-present container. Otherwise the page jumps back to the first tab.
 - `st.cache_data` is shared by all sessions of the server. Review this before
@@ -288,7 +305,8 @@ python -m unittest discover tests
 
 ## 9. Current status
 
-**Milestone 1 (foundation) is complete.** It is on `main` in the local repository.
+**Milestone 1 (foundation) is complete** and on `main`. **Milestone 2 (data
+transformation) is complete** on `feature/data-transformation`, not merged yet.
 There is no GitHub remote.
 
 Completed:
@@ -301,7 +319,15 @@ Completed:
 - Descriptive statistics, a histogram, and a category chart (sum, average, median
   or count)
 - Clear errors for unsupported, empty or damaged files
-- 19 passing unit tests for loading, cleaning and analytics
+- Type detection with match percentage: number, date, currency, percentage, text,
+  identifier
+- Conversion of dates, AED and USD amounts, numbers, percentages, and numbers to
+  identifier text; ambiguous formats require a choice
+- Preview, apply, cancel, undo per column, restore, list of failed values, downloads
+- Leading zeros, phone numbers and very long numbers survive loading
+- Percentages displayed as `30%`, and a warning about numeric-looking text columns
+- 72 passing tests covering loading, transformation, cleaning, analytics and the
+  dashboard
 
 Prepared but not usable yet:
 
@@ -310,14 +336,25 @@ Prepared but not usable yet:
 
 Known limitations:
 
-- Dates in CSV files are read as text, and so are amounts such as `$1,200`.
-- Codes such as `00123` lose their leading zeros, and the text `NA` is read as
-  missing.
-- Numeric codes and years count as metrics, so their sums appear in the
-  statistics.
+- Only AED and USD are supported; a plain `$` is read as USD. There is no exchange
+  rate conversion.
+- Abbreviated amounts (`1.5M`), Indian grouping (`1,23,456`), time zones and dates
+  without a day are reported as not converted.
+- In Excel, zeros or currencies that exist only in the cell formatting are not
+  visible to the app.
+- The text `NA` is read as missing.
+- Numeric codes and years count as metrics until the user converts them to text.
+- Excel percentage cells load as plain fractions, so they are not displayed as
+  percentages; only columns converted in the app are.
+- Averages of percentages are not weighted, and their sums have no business meaning.
+- Short zero-padded text (`05`) could be a quantity or a code. It stays text, and
+  Analytics shows a warning until the user decides.
+- Conversions are not saved between sessions.
+- Detection checks every distinct value, so a column with 200,000 different amounts
+  takes several seconds once per upload.
 - Grouping needs a non-numeric column with 50 or fewer distinct values, so a
   numeric year cannot be used.
-- The dashboard has no automated tests in the repository.
+- Dashboard tests do not cover layout; check that in a browser.
 
 ## 10. Roadmap
 
@@ -327,7 +364,7 @@ change with the owner's approval.
 | # | Milestone | Complete when |
 |---|---|---|
 | 1 | Foundation | **Done** |
-| 2 | Data transformation | Users can convert dates, currency, percentages and numeric text, preview the result, and see every value that failed; ambiguous dates such as `03/04/2026` require a choice; codes can keep leading zeros |
+| 2 | Data transformation | **Done.** Users can convert dates, currency, percentages and numeric text, preview the result, and see every value that failed; ambiguous dates such as `03/04/2026` require a choice; codes can keep leading zeros |
 | 3 | KPIs and interactive dashboard | KPI cards, date trends, filters and period comparison use tested functions |
 | 4 | Sales, finance and customer analytics | Users map their columns to business fields; each KPI has a documented, tested formula |
 | 5 | Natural-language analysis | Claude answers from approved calculations, shows its sources, declines unsupported questions, and passes a set of test questions |
@@ -338,4 +375,4 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | Accounts and workspaces exist, and tests prove one workspace cannot read another's data |
 | 11 | Azure deployment | Automated deployment with managed secrets, HTTPS, monitoring, backups and a cost limit |
 
-**Next: Milestone 2.** Later KPIs, trends and forecasts depend on correct types.
+**Next: Milestone 3.**

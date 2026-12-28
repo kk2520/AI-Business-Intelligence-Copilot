@@ -75,6 +75,59 @@ class LoadExcelTests(unittest.TestCase):
             load_file(make_workbook(), "a.xlsx", "Nope")
 
 
+class ProtectedCodeTests(unittest.TestCase):
+    """Codes must survive loading, and ordinary numbers must stay numbers."""
+
+    def setUp(self):
+        self.df = pd.DataFrame(
+            {
+                "code": ["00123", "00456", None],
+                "phone": ["+971501234567", "+971507654321", None],
+                "long": ["1234567890123456789", None, "1234567890123456788"],
+                "zero": ["0", "1", "0"],
+                "decimal": ["0.5", "0.25", None],
+                "plain": ["100", "200", "300"],
+            }
+        )
+
+    def check(self, content, file_name):
+        loaded = load_file(content, file_name)
+        for name in ["code", "phone", "long"]:
+            with self.subTest(name):
+                self.assertEqual(
+                    loaded[name].dropna().tolist(), self.df[name].dropna().tolist()
+                )
+        for name in ["zero", "decimal", "plain"]:
+            with self.subTest(name):
+                self.assertTrue(pd.api.types.is_numeric_dtype(loaded[name]))
+
+    def test_csv(self):
+        self.check(self.df.to_csv(index=False).encode(), "codes.csv")
+
+    def test_excel(self):
+        buffer = BytesIO()
+        self.df.to_excel(buffer, index=False)
+        self.check(buffer.getvalue(), "codes.xlsx")
+
+    def test_excel_types_are_recognised(self):
+        df = pd.DataFrame(
+            {
+                "whole": [1, 2],
+                "gaps": [1.5, None],
+                "date": [pd.Timestamp("2026-01-01"), None],
+                "flag": [True, False],
+                "text_flag": ["TRUE", "FALSE"],
+                "mixed": [1, "x"],
+            }
+        )
+        buffer = BytesIO()
+        df.to_excel(buffer, index=False)
+        types = [str(t) for t in load_file(buffer.getvalue(), "a.xlsx").dtypes]
+        self.assertEqual(types[:2], ["int64", "float64"])
+        self.assertTrue(types[2].startswith("datetime64"))
+        self.assertEqual(types[3:], ["bool", "bool", "object"])
+
+
 @patch("src.data_loader.load_dotenv")  # Keep a real .env file out of the tests.
 class MySqlEngineTests(unittest.TestCase):
     def test_reports_missing_settings(self, _):
