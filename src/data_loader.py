@@ -6,11 +6,13 @@ Everything after it works with a plain DataFrame, whatever the source was.
 
 import csv
 import os
+import re
 from io import BytesIO, StringIO
 from pathlib import Path
 
 import pandas as pd
 from dotenv import load_dotenv
+from pandas.api import types
 from sqlalchemy import URL, Engine, create_engine
 
 CSV_EXTENSIONS = {".csv"}
@@ -95,14 +97,23 @@ def make_unique_names(names: list[str]) -> list[str]:
     return unique_names
 
 
+def is_protected_code(text: str) -> bool:
+    """Return True for digits that would lose information as a number.
+
+    Covers leading zeros (00123), phone numbers (+971501234567) and numbers too
+    long to be stored exactly.
+    """
+    return bool(re.fullmatch(r"0\d+|\+\d{8,}|\d{16,}", text.strip()))
+
+
 def _read_csv(content: bytes) -> pd.DataFrame:
     text = _decode_text(content)
+    # index_col=False stops Pandas from silently using the first column as
+    # an index when data rows are longer than the header.
+    options = {"sep": _detect_delimiter(text), "index_col": False}
     try:
-        # index_col=False stops Pandas from silently using the first column as
-        # an index when data rows are longer than the header.
-        return pd.read_csv(
-            StringIO(text), sep=_detect_delimiter(text), index_col=False
-        )
+        df = pd.read_csv(StringIO(text), **options)
+        as_text = pd.read_csv(StringIO(text), dtype="str", **options)
     except pd.errors.EmptyDataError as error:
         raise DataLoadError("The CSV file contains no data.") from error
     except pd.errors.ParserError as error:
@@ -110,6 +121,16 @@ def _read_csv(content: bytes) -> pd.DataFrame:
             "The CSV file could not be read because its rows do not all have the "
             f"same structure. Details: {error}"
         ) from error
+
+    # Pandas reads the code 00123 as the number 123. Put such columns back.
+    for column in df.columns[[types.is_numeric_dtype(dtype) for dtype in df.dtypes]]:
+        if _has_protected_code(as_text[column]):
+            df[column] = as_text[column]
+    return df
+
+
+def _has_protected_code(series: pd.Series) -> bool:
+    return any(isinstance(v, str) and is_protected_code(v) for v in series.unique())
 
 
 def _decode_text(content: bytes) -> str:
@@ -148,9 +169,40 @@ def _read_excel(content: bytes, sheet_name: str | None) -> pd.DataFrame:
             raise DataLoadError(f"The workbook has no sheet named '{sheet_name}'.")
         try:
             # Sheet 0 means "the first sheet".
-            return pd.read_excel(workbook, sheet_name=sheet_name or 0)
+            # dtype=object returns the cells as they are, so that codes stored as
+            # text (00123) can be protected before numbers are recognised.
+            df = pd.read_excel(workbook, sheet_name=sheet_name or 0, dtype=object)
         except Exception as error:
             raise DataLoadError("This Excel sheet could not be read.") from error
+
+    for column in df.columns:
+        df[column] = _infer_excel_type(df[column])
+    return df
+
+
+_TEXT_BOOLEANS = {"True": True, "TRUE": True, "true": True}
+_TEXT_BOOLEANS |= {"False": False, "FALSE": False, "false": False}
+
+
+def _infer_excel_type(cells: pd.Series) -> pd.Series:
+    """Give a column of Excel cells its natural type, keeping codes as text."""
+    if _has_protected_code(cells):
+        # Cells holding real numbers become text too, so the column is consistent.
+        return cells.map(str, na_action="ignore").astype("str")
+
+    filled = cells.dropna()
+    if len(filled) and all(isinstance(value, str) for value in filled):
+        as_bool = filled.map(_TEXT_BOOLEANS)
+        if as_bool.notna().all():
+            return as_bool.astype(object).reindex(cells.index).infer_objects()
+
+    inferred = cells.infer_objects()
+    if types.is_object_dtype(inferred) or types.is_string_dtype(inferred):
+        try:
+            return pd.to_numeric(inferred)
+        except (ValueError, TypeError):
+            pass  # Real text, or a mixture that must stay as it is.
+    return inferred
 
 
 def _open_workbook(content: bytes) -> pd.ExcelFile:

@@ -54,6 +54,23 @@ class CleanDataTests(unittest.TestCase):
         self.assertEqual(cleaned["date"].isna().sum(), 1)
         self.assertIn("Left 1 missing value(s) in 'date' unfilled.", report)
 
+    def test_expected_gaps_are_not_filled_or_dropped(self):
+        df = pd.DataFrame(
+            {"Price AED": [5.0, None], "Price USD": [None, 7.0], "Qty": [1.0, None]}
+        )
+        gaps = ("Price AED", "Price USD")
+        filled, report = clean_data(
+            df, CleaningOptions(missing_values="fill", expected_gaps=gaps)
+        )
+        self.assertEqual(filled["price_aed"].isna().sum(), 1)
+        self.assertEqual(filled["qty"].tolist(), [1, 1])
+        self.assertIn("Kept the expected gaps in price_aed, price_usd.", report)
+
+        kept, _ = clean_data(
+            df, CleaningOptions(missing_values="drop_rows", expected_gaps=gaps)
+        )
+        self.assertEqual(len(kept), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

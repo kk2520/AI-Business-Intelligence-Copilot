@@ -27,6 +27,9 @@ class CleaningOptions:
     remove_duplicates: bool = True
     # Filling or dropping values changes totals and averages, so it is opt-in.
     missing_values: MissingStrategy = "keep"
+    # Columns whose gaps are expected, such as Price_AED next to Price_USD.
+    # Filling them would invent money; dropping them would remove valid rows.
+    expected_gaps: tuple[str, ...] = ()
 
 
 def clean_data(
@@ -35,9 +38,12 @@ def clean_data(
     """Return a cleaned copy of the data and a list describing each change."""
     cleaned = df.copy()
     report: list[str] = []
+    expected_gaps = [name in options.expected_gaps for name in cleaned.columns]
 
     if options.standardize_column_names:
         cleaned = _standardize_column_names(cleaned, report)
+    # Look the names up again, because the step above may have changed them.
+    skip = cleaned.columns[expected_gaps].tolist()
     # Trimming comes before the other steps: it can reveal blanks and duplicates.
     if options.trim_text:
         cleaned = _trim_text(cleaned, report)
@@ -46,18 +52,24 @@ def clean_data(
     if options.remove_duplicates:
         cleaned = _remove_duplicates(cleaned, report)
     if options.missing_values == "drop_rows":
-        cleaned = _drop_incomplete_rows(cleaned, report)
+        cleaned = _drop_incomplete_rows(cleaned, report, skip)
     elif options.missing_values == "fill":
-        cleaned = _fill_missing(cleaned, report)
+        cleaned = _fill_missing(cleaned, report, skip)
+    if skip and options.missing_values != "keep":
+        report.append(f"Kept the expected gaps in {', '.join(skip)}.")
 
     return cleaned.reset_index(drop=True), report
 
 
-def _standardize_column_names(df: pd.DataFrame, report: list[str]) -> pd.DataFrame:
-    """Turn names like 'Total Sales ($)' into 'total_sales'."""
-    new_names = make_unique_names(
-        [re.sub(r"\W+", "_", str(name)).strip("_").lower() or "column" for name in df]
+def standardize_names(names: list[str]) -> list[str]:
+    """Turn names like 'Total Sales ($)' into 'total_sales', keeping them unique."""
+    return make_unique_names(
+        [re.sub(r"\W+", "_", str(name)).strip("_").lower() or "column" for name in names]
     )
+
+
+def _standardize_column_names(df: pd.DataFrame, report: list[str]) -> pd.DataFrame:
+    new_names = standardize_names(list(df.columns))
     renamed = sum(old != new for old, new in zip(df.columns, new_names))
     if renamed:
         report.append(f"Standardized {renamed} column name(s).")
@@ -104,20 +116,24 @@ def _remove_duplicates(df: pd.DataFrame, report: list[str]) -> pd.DataFrame:
     return result
 
 
-def _drop_incomplete_rows(df: pd.DataFrame, report: list[str]) -> pd.DataFrame:
-    result = df.dropna()
+def _drop_incomplete_rows(
+    df: pd.DataFrame, report: list[str], skip: list[str]
+) -> pd.DataFrame:
+    result = df.dropna(subset=[name for name in df.columns if name not in skip])
     removed = len(df) - len(result)
     if removed:
         report.append(f"Removed {removed:,} row(s) with missing values.")
     return result
 
 
-def _fill_missing(df: pd.DataFrame, report: list[str]) -> pd.DataFrame:
+def _fill_missing(
+    df: pd.DataFrame, report: list[str], skip: list[str]
+) -> pd.DataFrame:
     """Fill numbers with the column median and text with 'Unknown'."""
     df = df.copy()
     for column in df.columns:
         missing = int(df[column].isna().sum())
-        if missing == 0:
+        if missing == 0 or column in skip:
             continue
 
         fill_value = None
