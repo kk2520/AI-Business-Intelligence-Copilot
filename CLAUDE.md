@@ -329,9 +329,8 @@ python -m unittest discover tests
 
 ## 9. Current status
 
-**Milestone 1 (foundation) and Milestone 2 (data transformation) are complete** and
-merged into `main`. **Milestone 3 (KPIs and interactive dashboard) is complete** on
-`feature/kpi-dashboard`, not merged yet. There is no GitHub remote.
+**Milestone 1 (foundation), Milestone 2 (data transformation) and Milestone 3 (KPIs and
+interactive dashboard) are complete** and merged into `main`. There is no GitHub remote.
 
 Completed:
 
