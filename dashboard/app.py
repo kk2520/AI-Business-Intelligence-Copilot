@@ -19,6 +19,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from dashboard.chart_style import (  # noqa: E402
+    CHART_COLOR,
+    PERCENT_FORMAT,
+    get_label_formats,
+)
+from dashboard.kpi_view import show_dashboard  # noqa: E402
 from src import analytics, data_loader, transformer  # noqa: E402
 from src.data_cleaner import (  # noqa: E402
     CleaningOptions,
@@ -26,14 +32,7 @@ from src.data_cleaner import (  # noqa: E402
     standardize_names,
 )
 
-CHART_COLOR = "#257de0"
 MAX_CATEGORIES_SHOWN = 10
-
-# Plotly number formats. "s" shortens 1500 to 1.5k, but it also turns 0.3 into
-# "300m" (milli), so values below 1 use plain decimals instead.
-LARGE_NUMBER_FORMAT = ",.4~s"
-SMALL_NUMBER_FORMAT = ".4~r"
-PERCENT_FORMAT = ",.4~p"
 
 MISSING_VALUE_CHOICES = {
     "Keep them": "keep",
@@ -127,8 +126,17 @@ def main() -> None:
     show_overview(df)
     percentages = get_percentage_columns(converted)
 
-    preview, quality, conversion, cleaning, analysis = st.tabs(
-        ["Preview", "Data quality", "Convert types", "Clean data", "Analytics"]
+    preview, quality, conversion, cleaning, analysis, dashboard = st.tabs(
+        [
+            "Preview",
+            "Data quality",
+            "Convert types",
+            "Clean data",
+            "Analytics",
+            "Dashboard",
+        ],
+        key="open_tab",
+        on_change="rerun",
     )
     with preview:
         show_preview(df, percentages)
@@ -141,6 +149,25 @@ def main() -> None:
     with analysis:
         show_numeric_text_warning(original)
         show_analytics(df, percentages)
+    # Only calculated while the tab is open, because it reads the whole dataset.
+    if dashboard.open:
+        with dashboard:
+            show_dashboard(
+                df,
+                percentages,
+                data_version=get_data_version(),
+                cleaning_report=st.session_state.get("cleaning_report", []),
+            )
+
+
+def get_data_version() -> tuple:
+    """Return a value that changes with every new file, conversion or cleaning."""
+    state = st.session_state
+    return (
+        state["dataset_id"],
+        tuple(state.get("conversions", {}).values()),
+        str(state.get("cleaning_options")),
+    )
 
 
 def load_dataset_from_sidebar() -> pd.DataFrame | None:
@@ -598,16 +625,6 @@ def show_numeric_summary(summary: pd.DataFrame, percentages: list[str]) -> None:
             hide_index=True,
             column_config=percent_config(statistics),
         )
-
-
-def get_label_formats(values: pd.Series, is_percentage: bool) -> list[str]:
-    """Return a Plotly label template for each bar."""
-    if is_percentage:
-        return [f"%{{x:{PERCENT_FORMAT}}}"] * len(values)
-    return [
-        f"%{{x:{SMALL_NUMBER_FORMAT if 0 < abs(v) < 1 else LARGE_NUMBER_FORMAT}}}"
-        for v in values
-    ]
 
 
 def show_category_chart(

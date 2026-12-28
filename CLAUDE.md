@@ -77,8 +77,8 @@ Status: **Done**, **Partial** or **Planned**. Section 10 gives the order.
 | Data profiling | Dimensions, types, missing values, duplicates | Done |
 | Data cleaning | Optional steps with a change report | Done (basic) |
 | Data transformation | Dates, AED and USD amounts, percentages, numeric text, identifiers | Done |
-| KPIs and dashboards | KPI cards, trends, filters, period comparison | Partial: one histogram, one category chart |
-| Sales analytics | Revenue, orders, average order value, top products and regions | Planned |
+| KPIs and dashboards | KPI cards, trends, filters, period comparison | Done |
+| Sales analytics | Revenue, orders, average order value, top products and regions | Partial: basic KPIs and one breakdown at a time |
 | Finance analytics | Revenue, costs, margins, budget versus actual | Planned |
 | Customer analytics | Segmentation, retention, repeat purchases, lifetime value | Planned |
 | Natural-language analysis | Questions answered from verified calculations | Partial: context builder only, no API calls |
@@ -126,6 +126,12 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | Percentages are stored as fractions (`12.5%` is `0.125`) | Matches how Excel stores them |
 | `<column>_original` is kept when any value fails | Nothing is lost, and failed rows do not look like duplicates |
 | Codes such as `00123` are loaded as text | Leading zeros cannot be recovered later |
+| Column roles need a fitting name and type; ties are left to the user | A wrong guess would give believable but wrong KPIs |
+| Revenue is net of returns; orders with a negative total are not counted | A return is not a sale, and counting it would lower the average order value |
+| Returns are judged on the complete order, before any filter | One returned line must not turn a sale into a return, or the reverse |
+| The currency choice only affects money | Orders, customers and units do not depend on a currency |
+| Average order value divides by orders that have an amount in that currency | Other orders would pull the average down |
+| Dashboard filters apply to the Dashboard tab only | Data quality must always describe the whole dataset |
 
 ### Decisions still open
 
@@ -173,15 +179,23 @@ AI_Business_Intelligence_Copilot/
 │   ├── transformer.py
 │   ├── data_cleaner.py
 │   ├── analytics.py
+│   ├── column_roles.py
+│   ├── kpis.py
 │   └── ai_analyst.py
 ├── dashboard/
-│   └── app.py
+│   ├── __init__.py
+│   ├── app.py
+│   ├── kpi_view.py
+│   └── chart_style.py
 ├── tests/
 │   ├── test_data_loader.py
 │   ├── test_transformer.py
 │   ├── test_data_cleaner.py
 │   ├── test_analytics.py
-│   └── test_app.py
+│   ├── test_column_roles.py
+│   ├── test_kpis.py
+│   ├── test_app.py
+│   └── test_kpi_view.py
 ├── .env.example
 ├── .gitignore
 ├── CLAUDE.md
@@ -190,9 +204,10 @@ AI_Business_Intelligence_Copilot/
 ```
 
 ```
-upload -> data_loader -> transformer -> data_cleaner -> analytics -> dashboard
+upload -> data_loader -> transformer -> data_cleaner -> analytics -> Analytics tab
                          (optional)     (optional)          |
-                                                            +-> ai_analyst -> Claude (later)
+                                             |              +-> ai_analyst -> Claude (later)
+                                             +-> column_roles -> kpis -> Dashboard tab
 ```
 
 | Module | Responsibility | Must not |
@@ -201,8 +216,12 @@ upload -> data_loader -> transformer -> data_cleaner -> analytics -> dashboard
 | `src/transformer.py` | `detect_column_types()`, `find_format()`, and `apply_conversions(df, conversions)`, which returns a `TransformResult` | Change its input, guess, or drop rows |
 | `src/data_cleaner.py` | `clean_data(df, CleaningOptions)` returns `(copy, report)` | Change its input |
 | `src/analytics.py` | Overview, column profile, numeric summary, category totals | Import Streamlit or AI code |
+| `src/column_roles.py` | `suggest_roles()` finds the date, revenue, order and other columns | Choose between equal matches |
+| `src/kpis.py` | `prepare_data()`, filters, KPI formulas, trends, period comparison | Import Streamlit; add currencies together |
 | `src/ai_analyst.py` | API key check; formats summaries as prompt context | Calculate metrics or receive raw rows |
-| `dashboard/app.py` | Layout, widgets, session state, charts | Contain business calculations |
+| `dashboard/app.py` | Page, upload and all tabs except the Dashboard | Contain business calculations |
+| `dashboard/kpi_view.py` | The Dashboard tab | Contain business calculations |
+| `dashboard/chart_style.py` | Chart colour and number formats | Depend on a tab |
 
 Add a new module when a feature has its own responsibility, not before it is
 needed.
@@ -216,11 +235,16 @@ needed.
 - Splitting a column by currency leaves expected gaps. `CleaningOptions.expected_gaps`
   stops cleaning from filling them with a median or dropping their rows.
 - Plotly's `s` number format shows 0.3 as `300m`. Use the format constants in
-  `app.py` for chart labels.
+  `chart_style.py` for chart labels.
 - Never use `pd.to_datetime` without a format: it reads `03/04/2026` as 4 March.
 - Excel cells are read with `dtype=object`, and the loader then infers the types.
 - Elements that appear only sometimes above `st.tabs` must sit in an
   always-present container. Otherwise the page jumps back to the first tab.
+- KPI formulas exist only in `kpis.calculate_by_group()`; cards, trends and bars share
+  it. Always give `prepare_data()` the complete dataset and filter its result.
+- The Dashboard tab only runs while it is open (`st.tabs(on_change="rerun")`). Its
+  widgets use `persist_state="page"`, or closing the tab would clear the filters.
+- The Dashboard is a fragment: its widgets do not re-run the other tabs.
 - `st.cache_data` is shared by all sessions of the server. Review this before
   going multi-user.
 - Pandas 3 gives text columns the `str` type, not `object`.
@@ -306,7 +330,8 @@ python -m unittest discover tests
 ## 9. Current status
 
 **Milestone 1 (foundation) and Milestone 2 (data transformation) are complete** and
-merged into `main`. There is no GitHub remote.
+merged into `main`. **Milestone 3 (KPIs and interactive dashboard) is complete** on
+`feature/kpi-dashboard`, not merged yet. There is no GitHub remote.
 
 Completed:
 
@@ -325,8 +350,15 @@ Completed:
 - Preview, apply, cancel, undo per column, restore, list of failed values, downloads
 - Leading zeros, phone numbers and very long numbers survive loading
 - Percentages displayed as `30%`, and a warning about numeric-looking text columns
-- 72 passing tests covering loading, transformation, cleaning, analytics and the
-  dashboard
+- Dashboard tab: detected columns that the user can correct; cards for revenue, orders,
+  average order value, customers, units sold and any other numeric column
+- Filters for dates, category, country, product and other columns; comparison with the
+  previous period or the same period last year
+- Daily, monthly and yearly trends, and a top 10 by category; incomplete periods marked
+- One currency at a time for money; notes on returns, missing amounts, undated rows,
+  cleaning effects and order totals repeated on every line
+- 145 passing tests covering loading, transformation, cleaning, analytics, column roles,
+  KPIs and the dashboard
 
 Prepared but not usable yet:
 
@@ -353,6 +385,14 @@ Known limitations:
   takes several seconds once per upload.
 - Grouping needs a non-numeric column with 50 or fewer distinct values, so a
   numeric year cannot be used.
+- Column names are recognised in English only; other columns can be chosen by hand.
+  Hand-made choices are lost when cleaning renames the column.
+- A comparison needs data for the whole earlier period. If a shop had no sales on the
+  first day of its first month, that month cannot be used for comparison.
+- An order with lines in several periods or categories counts in each of them.
+- Without amounts, returns cannot be recognised and every order ID counts.
+- With 500,000 rows, a filter took about 1 second and opening the Dashboard about
+  3.5 seconds on the development PC, because opening a tab re-runs the page.
 - Dashboard tests do not cover layout; check that in a browser.
 
 ## 10. Roadmap
@@ -364,8 +404,8 @@ change with the owner's approval.
 |---|---|---|
 | 1 | Foundation | **Done** |
 | 2 | Data transformation | **Done.** Users can convert dates, currency, percentages and numeric text, preview the result, and see every value that failed; ambiguous dates such as `03/04/2026` require a choice; codes can keep leading zeros |
-| 3 | KPIs and interactive dashboard | KPI cards, date trends, filters and period comparison use tested functions |
-| 4 | Sales, finance and customer analytics | Users map their columns to business fields; each KPI has a documented, tested formula |
+| 3 | KPIs and interactive dashboard | **Done.** KPI cards, date trends, filters and period comparison use tested functions |
+| 4 | Sales, finance and customer analytics | Builds on the column roles of Milestone 3; each new KPI has a documented, tested formula |
 | 5 | Natural-language analysis | Claude answers from approved calculations, shows its sources, declines unsupported questions, and passes a set of test questions |
 | 6 | Database ingestion | A live MySQL database can be browsed and loaded read-only, with row limits |
 | 7 | SQL Copilot | Reviewed, read-only SQL runs safely; write attempts are blocked in tests |
@@ -374,4 +414,4 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | Accounts and workspaces exist, and tests prove one workspace cannot read another's data |
 | 11 | Azure deployment | Automated deployment with managed secrets, HTTPS, monitoring, backups and a cost limit |
 
-**Next: Milestone 3.**
+**Next: Milestone 4.**
