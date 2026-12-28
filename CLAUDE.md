@@ -305,9 +305,8 @@ python -m unittest discover tests
 
 ## 9. Current status
 
-**Milestone 1 (foundation) is complete** and on `main`. **Milestone 2 (data
-transformation) is complete** on `feature/data-transformation`, not merged yet.
-There is no GitHub remote.
+**Milestone 1 (foundation) and Milestone 2 (data transformation) are complete** and
+merged into `main`. There is no GitHub remote.
 
 Completed:
 
