@@ -1,5 +1,6 @@
 """The selection that all analysis pages work with, and small shared pieces."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
@@ -209,9 +210,14 @@ def show_metrics(
     metrics: list[tuple[Display, float | None, float | None, str]], per_row: int = 4
 ) -> None:
     """Show cards from (display, value, earlier value, explanation)."""
+    if not metrics:
+        return
+    # The key only gives the cards the style that lets them wrap on narrow screens.
+    key = re.sub(r"[^a-z]+", "_", metrics[0][0].label.lower())
     for first in range(0, len(metrics), per_row):
-        row = st.columns(per_row)
-        for place, metric in zip(row, metrics[first : first + per_row]):
+        shown_metrics = metrics[first : first + per_row]
+        row = st.container(key=f"cards_{key}_{first}").columns(len(shown_metrics))
+        for place, metric in zip(row, shown_metrics):
             display, value, before, explanation = metric
             shown, delta = "Not available", None
             if value is not None:
@@ -226,7 +232,7 @@ def show_metrics(
                 kpi_view.escape(display.label), shown, delta=delta, border=True,
                 delta_color="off" if is_flat else "normal",
                 delta_arrow="off" if is_flat else "auto",
-                help=explanation or None,
+                help=explanation or None, height="stretch",
             )  # fmt: skip
 
 

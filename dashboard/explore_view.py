@@ -1,5 +1,6 @@
 """The Explore page: any metric by any column, and statistics of single columns."""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import pandas as pd
@@ -7,14 +8,16 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard import kpi_view
-from dashboard.cards import make_card, make_custom_card, show_cards
+from dashboard.cards import get_comparison_name, make_card, make_custom_card, show_cards
 from dashboard.chart_style import (
     CHART_COLOR, PERCENT_FORMAT, get_label_formats, style_chart,
 )  # fmt: skip
+from dashboard.charts import filter_by_label, get_chart_key, is_filterable, zoom_into_point
 from dashboard.data_view import percent_config
 from dashboard.datasets import OpenData, detect_column_types
 from dashboard.kpi_view import Display, Period, escape
-from dashboard.selection import Source, choose_selection
+from dashboard.page_parts import open_header, show_ask_ai, show_export
+from dashboard.selection import Selection, Source, choose_selection
 from src import analytics, column_roles, kpis
 from src.column_roles import ColumnRoles
 from src.kpis import KpiKey
@@ -41,7 +44,19 @@ AGGREGATION_LABELS = {
 }
 
 
+QUESTIONS = [
+    "What are the monthly orders?",
+    "Which products sold the most units?",
+    "How did average order value change?",
+]
+
+
+# A fragment re-runs alone, so using a filter does not run the rest of the app.
+@st.fragment
 def show_explore(data: OpenData) -> None:
+    buttons = open_header("Explore")
+    with buttons:
+        show_ask_ai(QUESTIONS)
     metrics, statistics = st.tabs(
         ["KPIs and metrics", "Distribution and statistics"], key="explore_tab",
         on_change="rerun",
@@ -49,7 +64,7 @@ def show_explore(data: OpenData) -> None:
     # Only calculated while the tab is open, because each reads the whole dataset.
     if metrics.open:
         with metrics:
-            show_dashboard(data.source)
+            show_dashboard(data.source, buttons)
     if statistics.open:
         with statistics:
             st.caption("This tab always describes the complete dataset, without filters.")
@@ -62,13 +77,13 @@ def show_explore(data: OpenData) -> None:
 # --------------------------------------------------------------------------
 
 
-# A fragment re-runs alone, so using a filter does not recalculate the rest.
-@st.fragment
-def show_dashboard(source: Source) -> None:
+def show_dashboard(source: Source, buttons) -> None:
     """Show every KPI and any numeric column, by any step and any group."""
     selection = choose_selection(source)
     if selection is None:
         return
+    with buttons:
+        show_export("Explore", selection, ())
     df, roles, currency = source.data, selection.roles, selection.currency
     metric, aggregation = choose_metric(df, roles, source.percentages)
     displays = get_displays(currency, metric, aggregation, source.percentages)
@@ -103,7 +118,8 @@ def show_dashboard(source: Source) -> None:
     show_notes(selection.data, selected, currency, selection.period, selection.filters,
                source.cleaning_report)  # fmt: skip
     if available:
-        show_charts(df, selected, roles, selection.period, available, displays, aggregation)
+        with st.container(key="card_explore_charts"):
+            show_charts(selection, available, displays, aggregation)
 
 
 def choose_metric(
@@ -237,14 +253,12 @@ def describe_amounts(coverage: kpis.AmountCoverage, currency: str | None) -> lis
 
 
 def show_charts(
-    df: pd.DataFrame,
-    selected: pd.DataFrame,
-    roles: ColumnRoles,
-    period: Period | None,
+    selection: Selection,
     available: list[KpiKey],
     displays: dict[KpiKey, Display],
     aggregation: str,
 ) -> None:
+    df, selected = selection.source.data, selection.selected
     st.subheader("Charts")
     left, middle, right = st.columns(3)
     kpi = left.selectbox(
@@ -254,10 +268,8 @@ def show_charts(
         key=kpi_view.make_key("chart-kpi"),
         persist_state="session",
     )
-    if period:
-        start, end = period.first, period.last
-        if period.chosen:
-            start, end = max(start, period.chosen[0]), min(end, period.chosen[1])
+    if selection.dates:
+        start, end = selection.dates
         days = (end - start).days
         grain = middle.selectbox(
             "Trend",
@@ -268,14 +280,31 @@ def show_charts(
             key=kpi_view.make_key(f"grain-{start}-{end}"),
             persist_state="session",
         )
-        kpi_view.show_trend(selected, kpi, grain, start, end, displays[kpi], aggregation)
+        kpi_view.show_trend(selected, kpi, grain, start, end, displays[kpi], aggregation,
+                            *make_zoom(selection, grain))  # fmt: skip
 
-    groups = get_group_columns(df, roles)
+    groups = get_group_columns(df, selection.roles)
     if groups:
         group = right.selectbox(
             "Compare by", groups, key=kpi_view.make_key("group"), persist_state="session"
         )
-        kpi_view.show_breakdown(selected, kpi, df[group], displays[kpi], aggregation)
+        kpi_view.show_breakdown(selected, kpi, df[group], displays[kpi], aggregation,
+                                *make_filter(selection, group))  # fmt: skip
+
+
+def make_zoom(selection: Selection, grain: kpis.Grain) -> tuple[str, Callable[[], None]]:
+    """Return the key and the click action of the trend: open the clicked period."""
+    key = get_chart_key("explore-trend")
+    is_last_year = get_comparison_name(selection) == "vs last year"
+    return key, lambda: zoom_into_point(key, grain, selection.dates, is_last_year)
+
+
+def make_filter(selection: Selection, group: str) -> tuple[str, Callable[[], None] | None]:
+    """Return the key and the click action of the bars: filter by the clicked value."""
+    key = get_chart_key("explore-bars")
+    if not is_filterable(selection, group):
+        return key, None
+    return key, lambda: filter_by_label(key, group)
 
 
 def get_group_columns(df: pd.DataFrame, roles: ColumnRoles) -> list[str]:
@@ -326,10 +355,22 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
         st.info("This dataset has no numeric columns to analyse.")
         return
 
-    st.subheader("Descriptive statistics")
-    show_numeric_summary(analytics.get_numeric_summary(df), percentages)
+    with st.container(key="card_statistics"):
+        st.subheader("Descriptive statistics")
+        show_numeric_summary(analytics.get_numeric_summary(df), percentages)
+    with st.container(key="card_histogram"):
+        st.subheader("Distribution")
+        show_histogram(df, numeric_columns, percentages)
+    with st.container(key="card_categories"):
+        st.subheader("Compare categories")
+        category_columns = analytics.get_category_columns(df)
+        if category_columns:
+            show_category_chart(df, category_columns, numeric_columns, percentages)
+        else:
+            st.info("No column with 50 or fewer distinct values is available to group by.")
 
-    st.subheader("Distribution")
+
+def show_histogram(df: pd.DataFrame, numeric_columns: list[str], percentages: list[str]) -> None:
     column = st.selectbox("Numeric column", numeric_columns)
     values = choose_histogram_values(df[column], column in percentages)
     histogram = px.histogram(
@@ -338,14 +379,7 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
     histogram.update_layout(yaxis_title="Rows", bargap=0.05)
     if column in percentages:
         histogram.update_xaxes(tickformat=PERCENT_FORMAT, hoverformat=PERCENT_FORMAT)
-    st.plotly_chart(style_chart(histogram), width="stretch")
-
-    st.subheader("Compare categories")
-    category_columns = analytics.get_category_columns(df)
-    if not category_columns:
-        st.info("No column with 50 or fewer distinct values is available to group by.")
-        return
-    show_category_chart(df, category_columns, numeric_columns, percentages)
+    st.plotly_chart(style_chart(histogram, 340), width="stretch", alt=f"Distribution of {column}")
 
 
 def choose_left_out_ids(df: pd.DataFrame) -> list[str]:
@@ -435,4 +469,4 @@ def show_category_chart(
     # "category" keeps labels such as "2024" from being treated as numbers;
     # "reversed" puts the largest bar at the top.
     chart.update_yaxes(type="category", autorange="reversed")
-    st.plotly_chart(style_chart(chart), width="stretch")
+    st.plotly_chart(style_chart(chart), width="stretch", alt=f"{value_title} by {category}")

@@ -5,6 +5,7 @@ rules for finding columns live in src/column_roles.py.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -18,7 +19,7 @@ from dashboard.chart_style import (
     get_label_formats,
     style_chart,
 )
-from src import analytics, column_roles, kpis
+from src import column_roles, kpis
 from src.column_roles import ColumnRoles, Role
 from src.kpis import KpiKey
 
@@ -204,6 +205,7 @@ def show_trend(
     display: Display,
     aggregation: str,
     key: str = "kpi-trend-chart",
+    on_select: Callable[[], None] | None = None,
 ) -> None:
     points = kpis.count_periods(start, end, grain)
     if points > MAX_TREND_POINTS:
@@ -244,9 +246,12 @@ def show_trend(
             }[grain],
         )
     chart.update_yaxes(tickformat=axis_format(display), rangemode="tozero")
-    st.plotly_chart(style_chart(chart), width="stretch", key=key)
+    st.plotly_chart(style_chart(chart, 340), width="stretch", key=key,
+                    alt=f"{GRAIN_LABELS[grain]} trend of {display.label}", **make_clickable(on_select))  # fmt: skip
 
     notes = []
+    if on_select:
+        notes.append("Click a point to look at that period only.")
     if not trend["is_complete"].all():
         notes.append(
             f"Hollow points are incomplete periods: the figures cover "
@@ -269,6 +274,7 @@ def show_breakdown(
     display: Display,
     aggregation: str,
     key: str = "kpi-breakdown-chart",
+    on_select: Callable[[], None] | None = None,
 ) -> None:
     table = kpis.calculate_breakdown(selected, kpi, categories, aggregation)
     if table.empty:
@@ -300,7 +306,15 @@ def show_breakdown(
     chart.update_xaxes(tickformat=axis_format(display))
     # "category" keeps labels such as "2024" from being treated as numbers.
     chart.update_yaxes(type="category", autorange="reversed")
-    st.plotly_chart(style_chart(chart), width="stretch", key=key)
+    st.plotly_chart(style_chart(chart, 90 + 32 * max(len(top), 3)), width="stretch", key=key,
+                    alt=f"{display.label} by {categories.name}", **make_clickable(on_select))  # fmt: skip
+    if on_select:
+        st.caption("Click a bar to filter the page, and again to undo it.")
+
+
+def make_clickable(on_select: Callable[[], None] | None) -> dict:
+    """Return the options of a chart that reacts to a click."""
+    return {"on_select": on_select, "selection_mode": "points"} if on_select else {}
 
 
 # --------------------------------------------------------------------------

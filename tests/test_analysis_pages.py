@@ -25,6 +25,17 @@ LINES.append("E,2025-12-31,X,1,0,0,Jam,Oman")  # Makes December complete.
 SALES = "\n".join(LINES).encode()
 
 
+class SampleTests(UiTestCase):
+    def test_a_click_on_a_segment_lists_its_customers(self):
+        self.click("Try the sample data")
+        self.go_to("Customers")
+        self.select_in_chart("segments", curve_number=0, y="At risk")
+        self.assertEqual(self.widget("selectbox", "Segment").value, "At risk")
+        listed = self.app.dataframe[-1].value
+        self.assertEqual(set(listed["Segment"]), {"At risk"})
+        self.assertEqual(len(listed), 53)  # The number in the chart
+
+
 class AnalysisPageTests(UiTestCase):
     def setUp(self):
         super().setUp()
@@ -112,6 +123,26 @@ class AnalysisPageTests(UiTestCase):
         self.go_to("Sales")
         self.select_in_chart("sales-trend", curve_number=1, x="2025-03-01")
         self.assertEqual(self.cards()["Net revenue"], "1,800.00")
+
+    def test_customers_are_compared_with_the_year_before(self):
+        # 2025: X has 13 orders and 1,200, Y has 12 orders and 600. 2024: 12 each and 900.
+        self.go_to("Customers")
+        self.assertEqual(self.cards()["Orders per customer"], "12.50")
+        self.assertEqual(self.widget("metric", "Orders per customer").delta, "+4.2%")
+        self.assertEqual(self.cards()["Revenue per customer"], "900.00")
+        self.assertEqual(self.widget("metric", "Revenue per customer").delta, "+100.0%")
+        self.assertEqual(self.bars("top-customers"), {"X": 1200, "Y": 600})
+
+    def test_clicks_on_explore(self):
+        self.go_to("Explore")
+        self.set("selectbox", "Compare by", "Country")
+        self.select_in_chart("explore-bars", curve_number=0, y="UAE")
+        self.assertEqual(self.cards()["Revenue"], "1,200.00")
+        self.set("selectbox", "Trend", "month")
+        self.select_in_chart("explore-trend", curve_number=0, x="2025-03-01")
+        self.assertEqual(self.cards()["Revenue"], "100.00")
+        self.click("Mar 2025")
+        self.assertEqual(self.cards()["Revenue"], "1,200.00")
 
     def test_reset_clears_values_and_zoom(self):
         self.go_to("Sales")

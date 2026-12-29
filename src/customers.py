@@ -41,6 +41,30 @@ class CustomerValue:
     observed_days: int
 
 
+@dataclass(frozen=True)
+class CustomerSummary:
+    """Averages over all customers. None when the column is missing or nobody bought."""
+
+    customers: int
+    returning_share: float | None  # Customers with two or more orders / buyers.
+    orders_per_customer: float | None
+    revenue_per_customer: float | None
+
+
+def summarise_customers(table: pd.DataFrame) -> CustomerSummary:
+    """Summarise the result of build_customer_table().
+
+    A customer with only returns counts as a customer but not as a buyer.
+    """
+    average = lambda name: (  # noqa: E731
+        float(table[name].mean()) if name in table and table[name].notna().any() else None
+    )
+    returning = None
+    if "orders" in table and (table["orders"] > 0).any():
+        returning = float((table.loc[table["orders"] > 0, "orders"] > 1).mean())
+    return CustomerSummary(len(table), returning, average("orders"), average("revenue"))
+
+
 def get_customer_coverage(data: pd.DataFrame) -> Coverage:
     """Say how many rows, and how much gross revenue, have a customer."""
     known = data["customer"].notna()

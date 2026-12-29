@@ -46,6 +46,22 @@ class CustomerTableTests(unittest.TestCase):
         self.assertEqual(table["orders"].to_dict(), {"A": 3, "C": 1, "B": 1})
         self.assertEqual(table["days_since_last"].to_dict(), {"A": 0, "C": 39, "B": 75})
 
+    def test_summary(self):
+        # Orders: A 3, B 1, C 1. Revenue: A 150, B 0, C 70.
+        table = customers.build_customer_table(prepare(), SALES["Client"])
+        summary = customers.summarise_customers(table)
+        self.assertEqual(summary.customers, 3)
+        self.assertAlmostEqual(summary.returning_share, 1 / 3)
+        self.assertAlmostEqual(summary.orders_per_customer, 5 / 3)
+        self.assertAlmostEqual(summary.revenue_per_customer, 220 / 3)
+        # Somebody with only a return is a customer, but not a buyer.
+        only_return = make([("1", "A", "2026-01-01", -5)])
+        table = customers.build_customer_table(prepare(only_return), only_return["Client"])
+        self.assertIsNone(customers.summarise_customers(table).returning_share)
+        # Without orders and revenue there is only the number.
+        summary = customers.summarise_customers(pd.DataFrame({"customer": ["A"]}))
+        self.assertEqual((summary.customers, summary.orders_per_customer), (1, None))
+
     def test_coverage(self):
         result = customers.get_customer_coverage(prepare())
         self.assertEqual((result.rows, result.rows_with_customer), (7, 6))

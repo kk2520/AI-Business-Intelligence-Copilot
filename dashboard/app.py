@@ -42,17 +42,16 @@ from dashboard.theme import apply_theme  # noqa: E402
 from src.data_loader import DataLoadError  # noqa: E402
 
 ASSETS = Path(__file__).with_name("assets")
-# These pages draw their own title, next to the Ask AI and Export buttons.
 ANALYSIS_PAGES = {
     "Overview": show_overview_page,
     "Sales": show_sales_page,
     "Products": show_products_page,
     "Finance": show_finance_page,
+    "Customers": show_customers,
+    "Forecasting": show_forecasting,
 }
 # Pages about the open dataset.
 SOURCE_PAGES = {
-    "Customers": show_customers,
-    "Forecasting": show_forecasting,
     "AI Copilot": show_copilot,
     "Executive Reports": show_reports,
 }
@@ -68,6 +67,8 @@ OTHER_PAGES = {
     "Database": show_database,
     "Settings": show_settings,
 }
+# With a dataset, these pages draw their own title, next to the buttons.
+PAGES_WITH_HEADER = {*ANALYSIS_PAGES, "Explore"}
 # The oldest version with the options this app uses; see requirements.txt.
 MIN_STREAMLIT = (1, 69)
 
@@ -110,10 +111,8 @@ def main() -> None:
 
 def show_page(name: str, data: OpenData | None, problem: str) -> None:
     """Show one page, or the welcome text when it needs a dataset."""
-    if data is not None and name in ANALYSIS_PAGES:
-        ANALYSIS_PAGES[name](data.source)
-        return
-    st.title(name)
+    if data is None or name not in PAGES_WITH_HEADER:
+        st.title(name)
     if problem:
         st.error(problem)
     if name in OTHER_PAGES:
@@ -122,6 +121,8 @@ def show_page(name: str, data: OpenData | None, problem: str) -> None:
         show_upload(data)
     elif data is None:
         show_welcome()
+    elif name in ANALYSIS_PAGES:
+        ANALYSIS_PAGES[name](data.source)
     elif name in SOURCE_PAGES:
         SOURCE_PAGES[name](data.source)
     else:

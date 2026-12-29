@@ -1,4 +1,4 @@
-"""Parts shared by Overview, Sales, Products and Finance: header, export, path, tables."""
+"""Parts shared by the analysis pages: header, export, path, tables."""
 
 import re
 
@@ -21,26 +21,26 @@ MAX_LINES_SHOWN = 200
 
 
 def open_page(
-    name: str, source: Source, questions: list[str], sections: tuple[str, ...]
+    name: str, source: Source, questions: list[str], sections: tuple[str, ...] = (),
+    mode: str = "full", needs_revenue: bool = True,
 ) -> Selection | None:
-    """Show title, actions and toolbar; return the selection when sales can be analysed.
+    """Show title, actions and toolbar; return the selection when it can be analysed.
 
     Args:
         questions: Suggestions for the AI Copilot that fit the page.
-        sections: The parts of the report that the Excel export of this page contains.
+        sections: The parts of the report that the Excel export of this page contains;
+            empty when no part of the report shows the same figures as the page.
+        mode: See show_toolbar().
     """
-    title, actions = st.columns([3, 2], vertical_alignment="center")
-    title.title(name)
-    # Filled below, because an export needs the filters.
-    buttons = actions.container(horizontal=True, horizontal_alignment="right", key="page_actions")
-    selection = choose_selection(source)
+    buttons = open_header(name)
+    selection = choose_selection(source, mode)
     with buttons:
         show_ask_ai(questions)
         if selection is not None:
             show_export(name, selection, sections)
     if selection is None:
         return None
-    if "amount" not in selection.data:
+    if needs_revenue and "amount" not in selection.data:
         st.info(
             "This page needs a revenue column, or both a quantity and a unit price column. "
             "Choose them under **Columns** above, or convert amounts that are stored as text."
@@ -52,6 +52,13 @@ def open_page(
             go_to("Explore")
         return None
     return selection
+
+
+def open_header(name: str):
+    """Show the title; return the place for the buttons, which need the filters first."""
+    title, actions = st.columns([3, 2], vertical_alignment="center")
+    title.title(name)
+    return actions.container(horizontal=True, horizontal_alignment="right", key="page_actions")
 
 
 # --------------------------------------------------------------------------
@@ -94,11 +101,12 @@ def show_export(page: str, selection: Selection, sections: tuple[str, ...]) -> N
     with st.popover("Export", icon=":material/download:"):
         st.caption("The files contain the period and filters chosen on this page.")
         # The files are only made after a click, because large data takes some seconds.
-        st.download_button(
-            "This page as Excel", lambda: make_page_excel(page, selection, sections),
-            make_file_name(page, selection, ".xlsx"), EXCEL_TYPE, width="stretch",
-            key="export-excel",
-        )  # fmt: skip
+        if sections:
+            st.download_button(
+                "This page as Excel", lambda: make_page_excel(page, selection, sections),
+                make_file_name(page, selection, ".xlsx"), EXCEL_TYPE, width="stretch",
+                key="export-excel",
+            )  # fmt: skip
         rows = selection.source.data
         st.download_button(
             f"{len(selection.selected):,} filtered rows as CSV",

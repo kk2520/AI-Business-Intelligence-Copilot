@@ -5,6 +5,7 @@ the page follows.
 """
 
 import calendar
+from collections.abc import Callable
 from datetime import date
 
 import pandas as pd
@@ -180,6 +181,47 @@ def filter_by_bar(key: str, column: str) -> None:
         toolbar.toggle_value(column, point["customdata"][1])
 
 
+def filter_by_label(key: str, column: str) -> None:
+    """The same for charts whose bars carry the value as their label."""
+    point = read_click(key)
+    if point is not None:
+        toolbar.toggle_value(column, str(point["y"]))
+
+
+def is_filterable(selection: Selection, column: str) -> bool:
+    """Return True when the toolbar always has a filter for this column."""
+    df = selection.source.data
+    main, _ = toolbar.get_filter_columns(df, selection.roles)
+    return column in main and df[column].nunique() <= toolbar.MAX_FILTER_VALUES
+
+
+def show_simple_bars(
+    values: pd.Series, display: Display, key: str, alt: str,
+    on_select: Callable[[], None] | None = None,
+) -> None:
+    """Show one bar for every entry of a series, in its order, with the name as label."""
+    names = [str(name) for name in values.index]
+    chart = go.Figure(go.Bar(
+        x=values, y=names, orientation="h", marker_color=CHART_COLOR,
+        texttemplate=get_label_formats(values, display.is_percentage),
+        textposition="outside", cliponaxis=False,
+        customdata=[[kpi_view.format_value(value, display)] for value in values],
+        hovertemplate="%{y}: %{customdata[0]}<extra></extra>",
+    ))  # fmt: skip
+    chart.update_yaxes(type="category", autorange="reversed", tickvals=names,
+                       ticktext=[shorten(name).replace("<", "&lt;") for name in names])  # fmt: skip
+    low, high = min(0, values.min()), max(0, values.max())
+    room = 0.16 * (high - low)  # For the labels next to the bars
+    chart.update_xaxes(title=kpi_view.axis_title(display), tickformat=kpi_view.axis_format(display),
+                       range=[low - (room if low < 0 else 0), high + room], nticks=5)  # fmt: skip
+    chart.update_layout(bargap=0.35, clickmode="event+select")
+    options = {"on_select": on_select, "selection_mode": "points"} if on_select else {}
+    st.plotly_chart(
+        style_chart(chart, 90 + 27 * max(len(values), 4)), width="stretch", key=key,
+        config={"displayModeBar": False}, alt=alt, **options,
+    )  # fmt: skip
+
+
 def shorten(name: str) -> str:
     return name if len(name) <= MAX_NAME else f"{name[: MAX_NAME - 1]}…"
 
@@ -219,8 +261,7 @@ def show_bars(
     chart.update_xaxes(title=kpi_view.axis_title(display), tickformat=kpi_view.axis_format(display),
                        range=[low - (room if low < 0 else 0), high + room], nticks=5)  # fmt: skip
     chart.update_layout(bargap=0.35, clickmode="event+select")
-    main, _ = toolbar.get_filter_columns(selection.source.data, selection.roles)
-    is_clickable = column in main and labels.nunique() <= toolbar.MAX_FILTER_VALUES
+    is_clickable = is_filterable(selection, column)
     options = {}
     key = get_chart_key(name)
     if is_clickable:
