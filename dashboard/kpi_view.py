@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import Any
 
 import pandas as pd
 import plotly.express as px
@@ -94,7 +95,20 @@ def reset_when_data_changed(data_version: tuple) -> None:
         st.info("The data has changed, so the filters were reset.")
     state["kpi_data_version"] = data_version
     state.pop("page_results", None)  # See selection.remember().
+    state["column_facts"] = {}
     reset_filters()
+
+
+def remember_columns(name: object, find: Callable[[], Any]) -> Any:
+    """Return something about the columns of the dataset, found once until the data changes.
+
+    Looking through all values takes over a second for large files, and the toolbar needs
+    it after every click. Do not modify the result.
+    """
+    facts = st.session_state["column_facts"]
+    if name not in facts:
+        facts[name] = find()
+    return facts[name]
 
 
 def reset_filters() -> None:
@@ -114,14 +128,19 @@ def choose_roles(
 
     Also returns notes about columns that need the user's attention.
     """
-    suggestions = column_roles.suggest_roles(df, ignored=percentages)
+    suggestions = remember_columns(
+        "suggestions", lambda: column_roles.suggest_roles(df, ignored=percentages)
+    )
     choices = st.session_state["kpi_role_choices"]
     notes = []
     chosen = {}
     st.caption("The app found these columns by name and type. Change any that are wrong.")
     grid = st.columns(2)
     for position, (role, suggestion) in enumerate(suggestions.items()):
-        options = [(), *column_roles.get_role_options(df, role)]
+        found = remember_columns(
+            ("options", role), lambda role=role: column_roles.get_role_options(df, role)
+        )
+        options = [(), *found]
         if suggestion.columns not in options:
             options.append(suggestion.columns)
         # The user's own choice is kept while its column still exists.

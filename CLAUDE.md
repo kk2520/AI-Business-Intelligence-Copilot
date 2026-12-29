@@ -232,6 +232,10 @@ needed.
   instead; a callback inside a fragment does not re-run the app, so use `go_to()` there.
 - The upload field empties on a page change; `datasets.keep_upload()` keeps the file.
 - A clicked chart gets a new key (`charts.get_chart_key()`), or its old mark would stay.
+- The Copilot gets the filters of the toolbar as defaults (`Dataset.period`, `Dataset.values`).
+  What a question names replaces them, and the answer states both. Only names of products,
+  categories and countries may appear in text for Claude.
+- `kpi_view.remember_columns()` keeps facts about columns until the data changes.
 - `selection.remember()` keeps results per selection. Never modify what it returns.
 - Interface tests share `tests/ui_base.py`, which can also click on charts.
 - Words that mark an ID are defined once, in `transformer.py` (`ID_SUFFIXES` and
@@ -332,9 +336,8 @@ python -m unittest discover tests     # the same tests, slower
 Milestone 11 is prepared but not deployed.** All of them are merged into the local `main`.
 There is no GitHub remote.
 
-A redesign of the interface is on `feature/ui-redesign`, not merged. Phases 1 to 3 (theme,
-navigation, toolbar, Overview, Sales, Products, Finance) are done; phases 4 to 7 need the
-owner's approval (see `docs/PROGRESS.md`). 359 tests pass on Windows.
+A redesign of the interface is on `feature/ui-redesign`, not merged. All seven phases are done
+(see `docs/PROGRESS.md`). 371 tests pass on Windows.
 
 Never tried for real, so do not claim that it works:
 
@@ -372,10 +375,11 @@ Known limitations:
   first day of its first month, that month cannot be used for comparison.
 - An order with lines in several periods or categories counts in each of them.
 - Without amounts, returns cannot be recognised and every order ID counts.
-- With 525,000 rows, a page took 1 to 3 seconds to open the first time and about 1 second
-  after that on the development PC.
+- With 525,000 rows, a page took 1 to 8 seconds to open the first time and up to 2 seconds
+  after that on the development PC. SQL Copilot copies the data first, which took 7 to 10 seconds.
 - Interface tests do not cover layout; check that in a browser.
-- Ask AI opens the Copilot, which still answers for the complete dataset.
+- SQL Copilot reads the complete dataset, not the filters of the toolbar.
+- Streamlit's upload field contains buttons without a name for screen readers.
 - On phones the toolbar scrolls away with the page.
 - A sidebar that is folded in disappears completely; Streamlit has no narrow icon bar.
 - The offline Copilot only understands typical English questions about the listed KPIs.
@@ -404,5 +408,5 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | **Partial.** Accounts and proven isolation are done; workspaces and a complete export of a user's data are open |
 | 11 | Azure deployment | **Prepared.** Open: automated deployment, a real deployment, monitoring, a restore test |
 
-**Next, with the owner's approval:** phases 4 to 7 of the redesign, merging it, one paid Claude test with invented
+**Next, with the owner's approval:** merging the redesign, one paid Claude test with invented
 data, then a first test deployment.

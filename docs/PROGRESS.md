@@ -17,7 +17,7 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 4 Customers, Forecasting, Explore | Done |
 | 5 AI Copilot with the filters of a page, SQL Copilot, Executive Reports | Done |
 | 6 Upload, Data Quality, Cleaning, Database, Settings, sign-in | Done |
-| 7 Small screens, accessibility, speed | Open |
+| 7 Small screens, accessibility, speed | Done |
 
-Open, because it needs the owner: phases 4 to 7, merge into `main`, push, a paid Claude API
+Open, because it needs the owner: merge into `main`, push, a paid Claude API
 test, a first Azure deployment, and the decisions in section 4 of `CLAUDE.md`.

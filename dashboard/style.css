@@ -59,6 +59,14 @@
 [data-testid="stTooltipContent"] thead { display: none; }
 [data-testid="stTooltipContent"] td { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
 
+/* Small text and chosen options need a contrast of at least 4.5 to 1 (WCAG AA). */
+[data-testid="stCaptionContainer"] { opacity: 0.75; }
+[data-variant="segmented_control"][data-selected="true"],
+[data-variant="segmented_control"][data-selected="true"] p { color: #1454a6; }
+
+/* Without this, keyboard users cannot see where they are in the menu. */
+[data-testid="stSidebarNav"] a:focus-visible { outline: 2px solid #7db4ff; outline-offset: -2px; }
+
 /* Use the width of the screen, with less empty space above the page title. */
 [data-testid="stMainBlockContainer"] { padding: 3.75rem 2rem 3rem; }
 
@@ -78,4 +86,20 @@
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding: 3.75rem 1rem 2rem; }
   [data-testid="stLayoutWrapper"]:has(> .st-key-toolbar) { position: static; }
+  /* Two filters next to each other instead of one below the other. */
+  .st-key-toolbar_main > * { flex: 1 1 calc(50% - 0.6rem) !important; min-width: 0; }
+  .st-key-toolbar_main > * > * { width: 100% !important; }
+  .st-key-toolbar_main [data-testid="stPopover"] button,
+  .st-key-toolbar_main [data-testid="stButton"] button { width: 100% !important; }
+  .st-key-toolbar_row { flex-wrap: wrap; }
+  .st-key-toolbar_row > :has(> .st-key-toolbar_main) { flex: 1 1 100% !important; }
+  /* Long amounts must fit into half of a phone screen. */
+  [data-testid="stMetricValue"], [data-testid="stMetricValue"] * { font-size: 1.3rem; }
+  /* Buttons may use the full width, which leaves room for a finger. */
+  .st-key-page_actions { justify-content: flex-start; }
+}
+
+/* People who switched off animations in their system see none. */
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

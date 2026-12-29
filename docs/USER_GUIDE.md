@@ -55,8 +55,10 @@ customers by name, and a wrong column gives wrong figures.
 
 ### Ask AI and Export
 
-- **Ask AI** opens the Copilot with a question. It answers for the complete dataset, not for
-  the filters of the page.
+- **Ask AI** opens the Copilot with a question. It uses the period and filters of the page.
+  What the question names itself comes first, such as "in 2024" or "all time". Every answer
+  states what it covers.
+- SQL Copilot always reads the complete dataset.
 - **Export** gives the page as Excel or the filtered rows as CSV. The Excel file states the
   period and the filters; the CSV file has the period and "filtered" in its name.
 

@@ -163,10 +163,10 @@ def name_dates(start: date, end: date) -> str:
 def get_filter_columns(df: pd.DataFrame, roles: ColumnRoles) -> tuple[list[str], list[str]]:
     """Return the detected columns, market first, and the others that can be added."""
     main = [c for c in (roles.country, roles.category, roles.product) if c]
-    others = [
-        column for (column,) in column_roles.get_role_options(df, "category")
-        if column not in main
-    ]  # fmt: skip
+    found = kpi_view.remember_columns(
+        ("options", "category"), lambda: column_roles.get_role_options(df, "category")
+    )
+    others = [column for (column,) in found if column not in main]
     return list(dict.fromkeys(main)), others
 
 
@@ -194,7 +194,9 @@ def choose_values(df: pd.DataFrame, roles: ColumnRoles) -> dict[str, tuple[str, 
 def choose_column_values(
     df: pd.DataFrame, column: str, width: int | str = "stretch"
 ) -> dict[str, tuple[str, ...]]:
-    options = kpis.get_filter_options(df[column])
+    options = kpi_view.remember_columns(
+        ("values", column), lambda: kpis.get_filter_options(df[column])
+    )
     if len(options) > MAX_FILTER_VALUES:
         st.caption(
             f"{escape(column)} has {len(options):,} different values, "
