@@ -25,6 +25,7 @@ class Source:
     percentages: list[str]
     version: tuple  # Changes with every new file, conversion or cleaning.
     cleaning_report: list[str]
+    changes: tuple[str, ...] = ()  # Conversions and cleaning, in words.
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,16 @@ class Selection:
             if chosen:
                 parts.append(f"{column}: {', '.join(chosen)}")
         return " | ".join(parts)
+
+
+def use_stored_dataset(name: str, data: pd.DataFrame) -> None:
+    """Make a sample, a table or a query result the dataset of all pages."""
+    state = st.session_state
+    number = state.get("stored_number", 0) + 1
+    state["stored_number"] = number
+    state["stored_dataset"] = (number, name, data)
+    # A new key empties the file uploader; a file there would take priority.
+    state["uploader_number"] = state.get("uploader_number", 0) + 1
 
 
 def choose_selection(source: Source, comparison: bool = True) -> Selection | None:

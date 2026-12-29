@@ -28,7 +28,8 @@ from dashboard.business_view import show_business  # noqa: E402
 from dashboard.copilot_view import show_copilot  # noqa: E402
 from dashboard.customer_view import show_customers  # noqa: E402
 from dashboard.kpi_view import show_dashboard  # noqa: E402
-from dashboard.selection import Source  # noqa: E402
+from dashboard.database_view import show_database  # noqa: E402
+from dashboard.selection import Source, use_stored_dataset  # noqa: E402
 from src import (  # noqa: E402
     analytics,
     column_roles,
@@ -48,6 +49,10 @@ ANALYSIS_PAGES = {
     "Business analytics": show_business,
     "Customer analytics": show_customers,
     "AI Copilot": show_copilot,
+}
+# Pages that also work without a dataset.
+OTHER_PAGES = {
+    "Database": show_database,
 }
 
 MAX_CATEGORIES_SHOWN = 10
@@ -129,7 +134,7 @@ def main() -> None:
         show_environment_help()
         return
 
-    page = st.sidebar.radio("Go to", [DATA_PAGE, *ANALYSIS_PAGES], key="page")
+    page = st.sidebar.radio("Go to", [DATA_PAGE, *ANALYSIS_PAGES, *OTHER_PAGES], key="page")
     try:
         original = load_dataset_from_sidebar()
     except data_loader.DataLoadError as error:
@@ -137,7 +142,11 @@ def main() -> None:
         return
 
     if original is None:
-        show_welcome()
+        if page in OTHER_PAGES:
+            st.header(page)
+            OTHER_PAGES[page](None)
+        else:
+            show_welcome()
         return
 
     result = st.session_state.get("transform_result")
@@ -156,8 +165,9 @@ def main() -> None:
             percentages,
             get_data_version(),
             st.session_state.get("cleaning_report", []),
+            describe_changes(),
         )
-        ANALYSIS_PAGES[page](source)
+        (ANALYSIS_PAGES | OTHER_PAGES)[page](source)
         return
     show_overview(df)
 
@@ -212,12 +222,7 @@ def show_welcome() -> None:
 
 
 def use_sample_data() -> None:
-    use_stored_dataset("sample", sample_data.SAMPLE_NAME, sample_data.make_sample_data())
-
-
-def use_stored_dataset(dataset_id: str, name: str, data: pd.DataFrame) -> None:
-    """Analyse data that does not come from the file uploader."""
-    st.session_state["stored_dataset"] = (dataset_id, name, data)
+    use_stored_dataset(sample_data.SAMPLE_NAME, sample_data.make_sample_data())
 
 
 def is_streamlit_supported(version: str) -> bool:
@@ -253,11 +258,24 @@ def get_data_version() -> tuple:
     )
 
 
+def describe_changes() -> tuple[str, ...]:
+    """Return every conversion and cleaning step in words, in the order applied."""
+    result = st.session_state.get("transform_result")
+    conversions = [
+        f"{report.column} converted to {report.target} ({', '.join(report.new_columns)})"
+        for report in (result.reports if result else [])
+    ]
+    return (*conversions, *st.session_state.get("cleaning_report", []))
+
+
 def load_dataset_from_sidebar() -> pd.DataFrame | None:
     """Show the upload controls and return the chosen dataset, if any."""
     with st.sidebar:
         st.header("Your data")
-        uploaded = st.file_uploader("CSV or Excel file", type=["csv", "xlsx", "xlsm"])
+        uploaded = st.file_uploader(
+            "CSV or Excel file", type=["csv", "xlsx", "xlsm"],
+            key=f"upload_{st.session_state.get('uploader_number', 0)}",
+        )  # fmt: skip
         st.caption("Files are processed in memory and are not saved to disk.")
         if uploaded is None:
             return load_stored_dataset()

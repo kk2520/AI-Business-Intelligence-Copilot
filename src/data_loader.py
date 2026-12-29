@@ -13,7 +13,9 @@ from pathlib import Path
 import pandas as pd
 from dotenv import load_dotenv
 from pandas.api import types
-from sqlalchemy import URL, Engine, create_engine
+from sqlalchemy import Engine
+
+from src import database
 
 CSV_EXTENSIONS = {".csv"}
 EXCEL_EXTENSIONS = {".xlsx", ".xlsm"}
@@ -223,7 +225,7 @@ def _open_workbook(content: bytes) -> pd.ExcelFile:
 
 
 def create_mysql_engine() -> Engine:
-    """Create a SQLAlchemy engine from the MYSQL_* environment variables.
+    """Create a read-only engine from the MYSQL_* environment variables.
 
     SQLAlchemy connects lazily: no connection is opened until the first query.
     """
@@ -239,13 +241,13 @@ def create_mysql_engine() -> Engine:
     except ValueError as error:
         raise DataLoadError("MYSQL_PORT must be a whole number.") from error
 
-    # URL.create escapes special characters in the password for us.
-    url = URL.create(
-        drivername="mysql+pymysql",
-        username=os.environ["MYSQL_USER"],
-        password=os.environ["MYSQL_PASSWORD"],
-        host=os.environ["MYSQL_HOST"],
-        port=port,
-        database=os.environ["MYSQL_DATABASE"],
+    return database.create_mysql_engine(
+        database.ConnectionSettings(
+            host=os.environ["MYSQL_HOST"],
+            user=os.environ["MYSQL_USER"],
+            password=os.environ["MYSQL_PASSWORD"],
+            database=os.environ["MYSQL_DATABASE"],
+            port=port,
+            use_tls=database.read_settings_from_environment()["use_tls"],
+        )
     )
-    return create_engine(url, pool_pre_ping=True)

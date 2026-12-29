@@ -1,16 +1,20 @@
 """Tests for the analysis pages, using Streamlit's own test tool (no browser)."""
 
 import logging
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import pandas as pd
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
 from streamlit.testing.v1 import AppTest
 
 from dashboard.selection import fit_on_card, money, to_csv_bytes
 from src import sample_data
 from src.ai_claude import Usage
+from src.database import DatabaseError
 
 APP = Path(__file__).resolve().parent.parent / "dashboard" / "app.py"
 
@@ -197,6 +201,61 @@ class CopilotTests(PageTestCase):
                 self.assertIn("session limit is reached", self.text())
                 self.ask("total revenue again")
                 self.assertEqual(answer.call_count, 1)
+
+
+class DatabasePageTests(PageTestCase):
+    """A temporary SQLite file stands in for MySQL."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # Without a pool, no open connection keeps the file from being deleted.
+        path = Path(folder.name) / "shop.db"
+        self.engine = create_engine(f"sqlite:///{path}", poolclass=NullPool)
+        for name, stand_in in [
+            ("create_mysql_engine", lambda settings, read_only=True: self.engine),
+            ("check_connection", lambda engine: "8.0"),
+            ("read_settings_from_environment", lambda: {
+                "host": "db", "port": 3306, "user": "me", "password": "secret-pw",
+                "database": "shop", "use_tls": True}),
+        ]:  # fmt: skip
+            patcher = mock.patch(f"src.database.{name}", stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def test_import_browse_and_open(self):
+        self.open("Database")
+        self.assertNotIn("secret-pw", str(self.app))
+        self.widget("button", "Connect").click().run()
+        self.assertIn("no tables yet", self.text())
+        self.app.session_state["database_tab"] = "Import current dataset"
+        self.app.run()
+        self.check_no_crash()
+        self.assertEqual(self.widget("text_input", "Table name").value, "sales")
+        self.widget("button", "Import into MySQL").click().run()
+        self.check_no_crash()
+        self.assertIn("4 rows are stored in 'sales'", self.app.success[-1].value)
+        self.app.session_state["database_tab"] = "Import history"
+        self.app.run()
+        self.check_no_crash()
+        self.assertIn("Order Date converted to date", self.app.json[0].value)
+        self.app.session_state["database_tab"] = "Browse tables"
+        self.app.run()
+        self.widget("button", "Open for analysis").click().run()
+        self.check_no_crash()
+        # The table replaces the uploaded file on every page.
+        self.go_to("Business analytics")
+        self.assertIn("MySQL table sales", self.text())
+        self.assertEqual(self.cards()["Net revenue"], "500.00")
+
+    def test_connection_error_is_shown(self):
+        self.go_to("Database")  # Works without a dataset.
+        error = DatabaseError("The server could not be reached.")
+        with mock.patch("src.database.check_connection", side_effect=error):
+            self.widget("button", "Connect").click().run()
+        self.check_no_crash()
+        self.assertIn("could not be reached", self.app.error[0].value)
 
 
 class CardTests(unittest.TestCase):
