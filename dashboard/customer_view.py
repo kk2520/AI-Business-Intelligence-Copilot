@@ -4,7 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard.chart_style import BLUE_SCALE, CHART_COLOR, SECOND_COLOR
+from dashboard.chart_style import BLUE_SCALE, CHART_COLOR, SECOND_COLOR, style_chart
 from dashboard.selection import (
     Selection,
     Source,
@@ -117,8 +117,8 @@ def show_segments(selection: Selection, table) -> None:
     )  # fmt: skip
     chart.update_yaxes(autorange="reversed")
     chart.update_traces(texttemplate="%{x:,}", hovertemplate="%{y}: %{x:,}<extra></extra>")
-    chart.update_layout(margin_t=20, height=300)
-    st.plotly_chart(chart, width="stretch", key="segment-chart")
+    chart.update_layout(height=300)
+    st.plotly_chart(style_chart(chart), width="stretch", key="segment-chart")
     summary["meaning"] = summary["segment"].map(customers.SEGMENTS)
     show_table(
         summary,
@@ -152,9 +152,9 @@ def show_retention(selection: Selection) -> None:
         chart.add_bar(x=activity["period"], y=activity[column], name=name,
                       marker_color=color,
                       hovertemplate="%{x|%b %Y}: %{y:,}<extra>" + name + "</extra>")  # fmt: skip
-    chart.update_layout(barmode="stack", margin_t=20, height=320, yaxis_title="Customers",
+    chart.update_layout(barmode="stack", height=320, yaxis_title="Customers",
                         legend={"orientation": "h", "y": 1.12})  # fmt: skip
-    st.plotly_chart(chart, width="stretch", key="new-returning-chart")
+    st.plotly_chart(style_chart(chart), width="stretch", key="new-returning-chart")
     st.caption(
         "In the first month everyone counts as new, because earlier purchases are not "
         "in the data."
@@ -183,8 +183,8 @@ def show_retention(selection: Selection) -> None:
     )  # fmt: skip
     heat.update_yaxes(autorange="reversed", type="category")
     heat.update_xaxes(title="Months after the first purchase", type="category")
-    heat.update_layout(margin_t=20, height=max(300, 26 * len(cohorts) + 90))
-    st.plotly_chart(heat, width="stretch", key="cohort-chart")
+    heat.update_layout(height=max(300, 26 * len(cohorts) + 90))
+    st.plotly_chart(style_chart(heat), width="stretch", key="cohort-chart")
     st.caption("The number of new customers is in brackets. Empty cells are not complete yet.")
     with st.expander("Cohort table"):
         named = cohorts.reset_index().rename(columns=str)

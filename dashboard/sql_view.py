@@ -8,7 +8,7 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard.auth_view import write_audit
-from dashboard.chart_style import CHART_COLOR
+from dashboard.chart_style import CHART_COLOR, style_chart
 from dashboard.copilot_view import choose_provider, count_usage
 from dashboard.kpi_view import escape
 from dashboard.selection import Source, show_table, use_stored_dataset
@@ -275,8 +275,8 @@ def show_chart(data: pd.DataFrame) -> None:
         chart = px.bar(shown, x=value, y=label, orientation="h",
                        color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         chart.update_yaxes(type="category", autorange="reversed")
-    chart.update_layout(margin_t=20, height=max(320, 24 * len(shown)) if not is_time else 320)
-    st.plotly_chart(chart, width="stretch", key="sql_chart")
+    chart.update_layout(height=max(320, 24 * len(shown)) if not is_time else 320)
+    st.plotly_chart(style_chart(chart), width="stretch", key="sql_chart")
 
 
 def format_code(value: object) -> str:

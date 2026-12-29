@@ -28,6 +28,7 @@ from dashboard.chart_style import (  # noqa: E402
     CHART_COLOR,
     PERCENT_FORMAT,
     get_label_formats,
+    style_chart,
 )
 from dashboard.business_view import show_business  # noqa: E402
 from dashboard.copilot_view import show_copilot  # noqa: E402
@@ -38,6 +39,7 @@ from dashboard.database_view import show_database  # noqa: E402
 from dashboard.report_view import show_reports  # noqa: E402
 from dashboard.selection import Source, use_stored_dataset  # noqa: E402
 from dashboard.sql_view import show_sql_copilot  # noqa: E402
+from dashboard.theme import apply_theme  # noqa: E402
 from src import (  # noqa: E402
     analytics,
     column_roles,
@@ -142,6 +144,7 @@ def main() -> None:
     st.set_page_config(
         page_title="AI Business Intelligence Copilot", page_icon="📊", layout="wide"
     )
+    apply_theme()
     st.title("AI Business Intelligence Copilot")
     st.caption("Upload a business dataset to check its quality, prepare it and explore it.")
     if not is_streamlit_supported(st.__version__):
@@ -776,7 +779,7 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
     histogram.update_layout(yaxis_title="Rows", bargap=0.05)
     if column in percentages:
         histogram.update_xaxes(tickformat=PERCENT_FORMAT, hoverformat=PERCENT_FORMAT)
-    st.plotly_chart(histogram, width="stretch")
+    st.plotly_chart(style_chart(histogram), width="stretch")
 
     st.subheader("Compare categories")
     category_columns = analytics.get_category_columns(df)
@@ -873,7 +876,7 @@ def show_category_chart(
     # "category" keeps labels such as "2024" from being treated as numbers;
     # "reversed" puts the largest bar at the top.
     chart.update_yaxes(type="category", autorange="reversed")
-    st.plotly_chart(chart, width="stretch")
+    st.plotly_chart(style_chart(chart), width="stretch")
 
 
 main()

@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard import kpi_view
-from dashboard.chart_style import CHART_COLOR, SECOND_COLOR
+from dashboard.chart_style import CHART_COLOR, SECOND_COLOR, style_chart
 from dashboard.kpi_view import escape
 from dashboard.selection import (
     Selection, Source, choose_selection, money, number, show_metrics, show_table,
@@ -143,8 +143,8 @@ def show_forecast_chart(forecast: Forecast, display) -> None:
                       hovertemplate=f"%{{x|%d %b %Y}}<br>Estimate %{{y:{value_format}}}<extra></extra>")  # fmt: skip
     chart.update_yaxes(title=kpi_view.axis_title(display), tickformat=kpi_view.axis_format(display),
                        rangemode="tozero")  # fmt: skip
-    chart.update_layout(margin_t=20, height=380, legend={"orientation": "h", "y": 1.1})
-    st.plotly_chart(chart, width="stretch", key="forecast_chart")
+    chart.update_layout(height=380, legend={"orientation": "h", "y": 1.1})
+    st.plotly_chart(style_chart(chart), width="stretch", key="forecast_chart")
 
 
 def show_accuracy(forecast: Forecast, display, ahead: int, step: str) -> None:
@@ -205,8 +205,7 @@ def show_pattern(history: pd.DataFrame, step: str) -> None:
                     labels={"period": "", "value": ""}, color_discrete_sequence=[CHART_COLOR])  # fmt: skip
     chart.update_yaxes(matches=None)
     chart.for_each_annotation(lambda a: a.update(text=a.text.split("=")[-1]))
-    chart.update_layout(margin_t=20)
-    st.plotly_chart(chart, width="stretch", key="pattern_chart")
+    st.plotly_chart(style_chart(chart), width="stretch", key="pattern_chart")
 
 
 # --------------------------------------------------------------------------
@@ -240,8 +239,8 @@ def show_unusual_periods(selection: Selection, kpi: str, step: str) -> None:
                       marker={"color": SECOND_COLOR, "size": 10}, customdata=found[["reason"]],
                       hovertemplate="%{x|%d %b %Y}<br>%{customdata[0]}<extra></extra>")  # fmt: skip
     chart.update_yaxes(tickformat=kpi_view.axis_format(display), rangemode="tozero")
-    chart.update_layout(margin_t=20, height=320, showlegend=False)
-    st.plotly_chart(chart, width="stretch", key="unusual_chart")
+    chart.update_layout(height=320, showlegend=False)
+    st.plotly_chart(style_chart(chart), width="stretch", key="unusual_chart")
     for note in notes:
         st.caption(escape(note))
     if found.empty:
@@ -325,9 +324,9 @@ def show_statistics(selection: Selection) -> None:
     shown = values[values.between(low, high)]
     counts = px.histogram(shown, nbins=40, color_discrete_sequence=[CHART_COLOR],
                           labels={"value": column})  # fmt: skip
-    counts.update_layout(showlegend=False, margin_t=20, height=300, bargap=0.05,
+    counts.update_layout(showlegend=False, height=300, bargap=0.05,
                          yaxis_title="Rows", xaxis_title=column)  # fmt: skip
-    st.plotly_chart(counts, width="stretch", key="distribution_chart")
+    st.plotly_chart(style_chart(counts), width="stretch", key="distribution_chart")
     st.caption(f"The highest and lowest 1% are not shown ({len(values) - len(shown):,} rows).")
 
     st.subheader("Relationships")

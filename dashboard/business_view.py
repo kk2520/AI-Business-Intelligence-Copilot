@@ -4,7 +4,7 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard import kpi_view
-from dashboard.chart_style import CHART_COLOR, PERCENT_FORMAT, SECOND_COLOR
+from dashboard.chart_style import CHART_COLOR, PERCENT_FORMAT, SECOND_COLOR, style_chart
 from dashboard.kpi_view import GRAIN_LABELS, escape
 from dashboard.selection import (
     Selection,
@@ -240,8 +240,8 @@ def show_pareto(table, spread: business.Concentration) -> None:
     chart.add_hline(y=business.PARETO_SHARE, line_dash="dot", line_color="gray",
                     annotation_text="80%")  # fmt: skip
     chart.update_yaxes(tickformat=PERCENT_FORMAT, range=[0, 1.05])
-    chart.update_layout(margin_t=20, height=320)
-    st.plotly_chart(chart, width="stretch", key="pareto-chart")
+    chart.update_layout(height=320)
+    st.plotly_chart(style_chart(chart), width="stretch", key="pareto-chart")
     st.caption(
         f"{spread.items_for_80_percent:,} of {spread.items:,} items "
         f"({spread.items_for_80_percent / spread.items:.0%}) bring in 80% of revenue. "
@@ -268,9 +268,8 @@ def show_change_chart(changes, currency: str | None) -> None:
     chart.update_traces(hovertemplate="%{y}<br>%{x:,.2f}<extra></extra>")
     chart.update_yaxes(type="category", categoryorder="array",
                        categoryarray=top["item"].tolist()[::-1])  # fmt: skip
-    chart.update_layout(margin_t=20)
     st.caption("Up to five items with the largest growth and the largest decline.")
-    st.plotly_chart(chart, width="stretch", key="change-chart")
+    st.plotly_chart(style_chart(chart), width="stretch", key="change-chart")
 
 
 # --------------------------------------------------------------------------

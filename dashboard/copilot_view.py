@@ -7,7 +7,7 @@ import streamlit as st
 
 from dashboard import kpi_view
 from dashboard.auth_view import write_audit
-from dashboard.chart_style import CHART_COLOR
+from dashboard.chart_style import CHART_COLOR, style_chart
 from dashboard.selection import Source, money, number, percent, prepare, show_table
 from src import ai_analyst, ai_claude, ai_offline
 from src.ai_analyst import Answer
@@ -185,5 +185,5 @@ def show_chart(result: ToolResult, key: str) -> None:
                        color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         chart.update_traces(hovertemplate=f"%{{y}}<br>%{{x:{value_format}}}<extra></extra>")
         chart.update_yaxes(type="category", autorange="reversed")
-    chart.update_layout(margin_t=20, height=320)
-    st.plotly_chart(chart, width="stretch", key=f"copilot-chart-{key}")
+    chart.update_layout(height=320)
+    st.plotly_chart(style_chart(chart), width="stretch", key=f"copilot-chart-{key}")

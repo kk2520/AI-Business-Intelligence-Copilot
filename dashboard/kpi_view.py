@@ -17,6 +17,7 @@ from dashboard.chart_style import (
     CHART_COLOR,
     PERCENT_FORMAT,
     get_label_formats,
+    style_chart,
 )
 from src import analytics, column_roles, kpis
 from src.column_roles import ColumnRoles, Role
@@ -664,8 +665,7 @@ def show_trend(
             }[grain],
         )
     chart.update_yaxes(tickformat=axis_format(display), rangemode="tozero")
-    chart.update_layout(margin_t=20)
-    st.plotly_chart(chart, width="stretch", key=key)
+    st.plotly_chart(style_chart(chart), width="stretch", key=key)
 
     notes = []
     if not trend["is_complete"].all():
@@ -721,8 +721,7 @@ def show_breakdown(
     chart.update_xaxes(tickformat=axis_format(display))
     # "category" keeps labels such as "2024" from being treated as numbers.
     chart.update_yaxes(type="category", autorange="reversed")
-    chart.update_layout(margin_t=20)
-    st.plotly_chart(chart, width="stretch", key=key)
+    st.plotly_chart(style_chart(chart), width="stretch", key=key)
 
 
 # --------------------------------------------------------------------------

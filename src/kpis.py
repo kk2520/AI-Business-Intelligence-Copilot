@@ -446,10 +446,10 @@ def calculate_breakdown(
 # Periods and comparison
 # --------------------------------------------------------------------------
 
-Preset = Literal["all", "last_30_days", "last_month", "last_year"]
+Preset = Literal["all", "last_30_days", "last_month", "last_12_months", "last_year"]
 ComparisonMode = Literal["previous", "last_year"]
 Grain = Literal["day", "week", "month", "quarter", "year"]
-_GRAIN_CODES: dict[Grain, str] = {
+GRAIN_CODES: dict[Grain, str] = {
     "day": "D", "week": "W", "month": "M", "quarter": "Q", "year": "Y",
 }  # fmt: skip
 
@@ -479,8 +479,14 @@ def get_preset_range(
         return None
     if preset == "last_30_days":
         return last - timedelta(days=29), last
+    if preset == "last_12_months":
+        end_month = pd.Period(last, freq="M")
+        if end_month.end_time.date() > last:
+            end_month -= 1
+        start = (end_month - 11).start_time.date()
+        return (start, end_month.end_time.date()) if start >= first else None
     grain: Grain = "month" if preset == "last_month" else "year"
-    period = pd.Period(last, freq=_GRAIN_CODES[grain])
+    period = pd.Period(last, freq=GRAIN_CODES[grain])
     if period.end_time.date() > last:
         period -= 1
     start, end = period.start_time.date(), period.end_time.date()
@@ -552,7 +558,7 @@ def get_period_starts(dates: pd.Series, grain: Grain) -> pd.Series:
         days = dates.to_numpy().astype("datetime64[D]")
         starts = days - dates.dt.day_of_week.fillna(0).astype("int64").to_numpy()
     else:
-        starts = dates.to_numpy().astype(f"datetime64[{_GRAIN_CODES[grain]}]")
+        starts = dates.to_numpy().astype(f"datetime64[{GRAIN_CODES[grain]}]")
     return pd.Series(starts.astype("datetime64[s]"), index=dates.index)
 
 
@@ -570,7 +576,7 @@ def calculate_trend(
     date are left out. 'is_complete' is False when the range covers only part of
     a period. An order with rows in two periods counts in both.
     """
-    code = _GRAIN_CODES[grain]
+    code = GRAIN_CODES[grain]
     periods = pd.period_range(start, end, freq=code)
     dates = data["date"].dt.tz_localize(None)
     values = calculate_by_group(data, kpi, get_period_starts(dates, grain), aggregation)

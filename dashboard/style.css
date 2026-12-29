@@ -1,0 +1,25 @@
+/* Only what the theme in .streamlit/config.toml cannot do.
+   "st-key-..." classes come from the key of a Streamlit container. */
+
+/* White cards with a soft shadow: KPI cards and containers called card_... */
+[data-testid="stMetric"],
+[class*="st-key-card_"] {
+  background: #ffffff;
+  border: 1px solid #e1e7ef;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(16, 34, 66, 0.08);
+}
+[data-testid="stMetric"] { padding: 0.8rem 0.9rem; height: 100%; }
+[class*="st-key-card_"] { padding: 1rem; }
+
+/* Cards and charts move to the next line instead of becoming too narrow. */
+[class*="st-key-cards_"] [data-testid="stHorizontalBlock"],
+[class*="st-key-wrap_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {
+  flex-wrap: wrap;
+}
+[class*="st-key-cards_"] [data-testid="stColumn"] { min-width: 165px; flex: 1 1 165px; }
+[class*="st-key-wrap_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
+  > [data-testid="stColumn"] { min-width: min(330px, 100%); }
+
+/* Tables and downloads sit on white as well. */
+[data-testid="stDataFrame"] { background: #ffffff; border-radius: 10px; }

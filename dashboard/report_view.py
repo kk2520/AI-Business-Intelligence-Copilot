@@ -7,7 +7,7 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard.auth_view import write_audit
-from dashboard.chart_style import CHART_COLOR, SECOND_COLOR
+from dashboard.chart_style import CHART_COLOR, SECOND_COLOR, style_chart
 from dashboard.kpi_view import escape
 from dashboard.selection import Source, choose_selection
 from src import report as reports
@@ -126,7 +126,7 @@ def show_chart(chart: Chart, key: str) -> None:
                          color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         drawing.update_yaxes(type="category", autorange="reversed")
     drawing.update_layout(margin_t=40, height=320, title=chart.title + unit)
-    st.plotly_chart(drawing, width="stretch", key=key)
+    st.plotly_chart(style_chart(drawing), width="stretch", key=key)
 
 
 def show_report_table(table: Table) -> None:

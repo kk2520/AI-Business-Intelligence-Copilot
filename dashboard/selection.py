@@ -54,6 +54,11 @@ class Selection:
         return first, last
 
     @property
+    def wants_comparison(self) -> bool:
+        """True when a comparison was asked for, even if the data does not cover it."""
+        return self.period is not None and self.period.comparison != "none"
+
+    @property
     def undated(self) -> pd.DataFrame:
         """Rows that match every filter except the dates, for customer history."""
         filters = kpis.Filters(values=self.filters.values)
@@ -196,16 +201,29 @@ def show_table(
         if column in percentages:
             config[name] = st.column_config.NumberColumn(format="percent")
         elif column in table and pd.api.types.is_numeric_dtype(table[column]):
-            config[name] = st.column_config.NumberColumn(format="localized")
+            config[name] = None  # Formatted by style_numbers().
         elif column in table and pd.api.types.is_datetime64_any_dtype(table[column]):
             config[name] = st.column_config.DateColumn(format="D MMM YYYY")
     if len(shown) > rows:
         st.caption(f"Showing {rows:,} of {len(shown):,} rows. The download has all of them.")
-    st.dataframe(shown.head(rows), width="stretch", hide_index=True, column_config=config)
+    st.dataframe(
+        style_numbers(shown.head(rows), [n for n, c in config.items() if c is None]),
+        width="stretch", hide_index=True,
+        column_config={name: c for name, c in config.items() if c is not None},
+    )  # fmt: skip
     st.download_button(
         "Download as CSV", to_csv_bytes(shown), file_name, "text/csv",
         key=f"download-{file_name}",
     )  # fmt: skip
+
+
+def style_numbers(table: pd.DataFrame, columns: list[str]):
+    """Show whole numbers as 1,234 and others as 1,234.50; sorting still works."""
+    formats = {}
+    for name in columns:
+        values = pd.to_numeric(table[name]).dropna()
+        formats[name] = "{:,.0f}" if (values % 1 == 0).all() else "{:,.2f}"
+    return table.style.format(formats, na_rep="")
 
 
 def to_csv_bytes(table: pd.DataFrame) -> bytes:
