@@ -21,7 +21,7 @@ BAND_COLOR = "rgba(235, 104, 52, 0.22)"  # SECOND_COLOR, mostly transparent
 
 
 def show_forecasting(source: Source) -> None:
-    selection = choose_selection(source, comparison=False)
+    selection = choose_selection(source, mode="history")
     if selection is None:
         return
     forecast, unusual, statistics = st.tabs(
@@ -53,11 +53,11 @@ def choose_series(selection: Selection, key: str) -> tuple[str, str] | None:
         return None
     left, right = st.columns(2)
     kpi = left.selectbox("Measure", available, format_func=KPI_NAMES.get, key=f"{key}_kpi",
-                         persist_state="page")  # fmt: skip
+                         persist_state="session")  # fmt: skip
     days = (selection.dates[1] - selection.dates[0]).days
     default = "month" if days > 420 else "week" if days > 100 else "day"
     step = right.selectbox("Step", list(STEPS), list(STEPS).index(default), format_func=STEPS.get,
-                           key=f"{key}_step", persist_state="page")  # fmt: skip
+                           key=f"{key}_step", persist_state="session")  # fmt: skip
     return kpi, step
 
 
@@ -80,7 +80,7 @@ def show_forecast(selection: Selection) -> None:
         f"{STEPS[step]} periods ahead", 1, forecasting.MAX_HORIZON[step], DEFAULT_HORIZON[step],
         key=f"forecast_ahead_{step}",
     )  # fmt: skip
-    st.caption("The history follows the period chosen under Filters.")
+    st.caption("The history runs up to the end of the chosen period. Custom dates also set its start.")
     history, notes = forecasting.get_history(selection.selected, kpi, step, *selection.dates)
     try:
         forecast = forecasting.make_forecast(history, step, ahead)

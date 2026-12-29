@@ -9,7 +9,7 @@
   border-radius: 10px;
   box-shadow: 0 1px 3px rgba(16, 34, 66, 0.08);
 }
-[data-testid="stMetric"] { padding: 0.8rem 0.9rem; height: 100%; }
+[data-testid="stMetric"] { padding: 0; height: 100%; overflow: hidden; }
 [class*="st-key-card_"] { padding: 1rem; }
 
 /* Cards and charts move to the next line instead of becoming too narrow. */
@@ -23,3 +23,46 @@
 
 /* Tables and downloads sit on white as well. */
 [data-testid="stDataFrame"] { background: #ffffff; border-radius: 10px; }
+
+/* The filter toolbar stays below the header while the page scrolls. The rule belongs on
+   the outer element, because a sticky element cannot leave its parent. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-toolbar) {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 50;
+}
+.st-key-toolbar {
+  background: #ffffff;
+  border: 1px solid #e1e7ef;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(16, 34, 66, 0.07);
+  padding: 0.6rem 0.9rem 0.75rem;
+}
+.st-key-toolbar_row, .st-key-toolbar_main { gap: 0.6rem; }
+.st-key-chips button { min-height: 1.9rem; padding: 0.1rem 0.7rem; border-radius: 999px; }
+
+/* The small charts are always blue; green and red are reserved for the change. */
+[data-testid="stMetricChart"] svg { background: transparent !important; }
+[data-testid="stMetricChart"] .mark-area path { fill: rgba(29, 111, 216, 0.12) !important; }
+[data-testid="stMetricChart"] .mark-line path { stroke: #1d6fd8 !important; }
+
+/* Use the width of the screen, with less empty space above the page title. */
+[data-testid="stMainBlockContainer"] { padding: 3.75rem 2rem 3rem; }
+
+/* The open dataset stays visible below a long menu. */
+[data-testid="stSidebarUserContent"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 0.75rem 1.25rem 1rem;
+  background: #0b1f3a;
+  border-top: 1px solid #24406b;
+}
+[data-testid="stSidebarUserContent"] hr { display: none; }
+.st-key-dataset_status { gap: 0.15rem; }
+
+/* On phones the toolbar would cover half of the screen, so it scrolls away there. */
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding: 3.75rem 1rem 2rem; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-toolbar) { position: static; }
+}

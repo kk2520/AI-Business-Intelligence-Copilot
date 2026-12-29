@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 40" width="220" height="40">
+  <rect x="0" y="4" width="32" height="32" rx="8" fill="#1d6fd8"/>
+  <rect x="7" y="19" width="4.5" height="10" rx="1.5" fill="#ffffff"/>
+  <rect x="13.7" y="14" width="4.5" height="15" rx="1.5" fill="#ffffff"/>
+  <rect x="20.4" y="10" width="4.5" height="19" rx="1.5" fill="#5fe0d0"/>
+  <text x="42" y="26" font-family="Segoe UI, Source Sans Pro, Arial, sans-serif" font-size="17" font-weight="600" fill="#ffffff">AI BI Copilot</text>
+</svg>

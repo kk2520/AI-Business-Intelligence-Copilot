@@ -33,7 +33,7 @@ def show_customers(source: Source) -> None:
     if selection is None:
         return
     if "customer" not in selection.data:
-        st.info("Customer analysis needs a customer column. Choose it under **Columns used**.")
+        st.info("Customer analysis needs a customer column. Choose it under **Columns**.")
         return
     if selection.selected["customer"].notna().sum() == 0:
         st.info("The selected rows have no customer IDs.")

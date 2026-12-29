@@ -1,6 +1,5 @@
 """Tests for the analysis pages, using Streamlit's own test tool (no browser)."""
 
-import logging
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,14 +9,14 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
-from streamlit.testing.v1 import AppTest
 
+from dashboard.navigation import PAGE_NAMES
 from dashboard.selection import fit_on_card, money, to_csv_bytes
 from src import accounts, sample_data
 from src.ai_claude import Usage
 from src.database import DatabaseError
+from ui_base import UiTestCase
 
-APP = Path(__file__).resolve().parent.parent / "dashboard" / "app.py"
 
 # 2025: A1 (100, cost 60) by X, A2 (300, cost 150) by Y. 2026: A3 (200, cost 90) by X
 # and return R1 (-100, cost -60) by Y.
@@ -29,47 +28,20 @@ R1,2026-12-31,Y,-1,-100,-60,Lamp,Oman
 """
 
 
-class PageTestCase(unittest.TestCase):
-    def setUp(self):
-        logging.disable(logging.WARNING)
-        self.addCleanup(logging.disable, logging.NOTSET)
-        self.app = AppTest.from_file(str(APP), default_timeout=60).run()
-
-    def check_no_crash(self):
-        self.assertEqual([e.value for e in self.app.exception], [])
-
-    def widget(self, kind, label):
-        return next(w for w in getattr(self.app, kind) if w.label == label)
-
-    def set(self, kind, label, value):
-        self.widget(kind, label).set_value(value).run()
-        self.check_no_crash()
-
-    def open(self, page, content=SALES, tab=None):
-        """Upload the data, convert the dates and open a page."""
-        self.app.file_uploader[0].set_value(("sales.csv", content, "text/csv")).run()
-        self.set("selectbox", "Column", "Order Date")
-        for label in ["Preview", "Apply conversion"]:
-            self.widget("button", label).click().run()
-        self.go_to(page, tab)
-
-    def go_to(self, page, tab=None):
-        if tab:
-            key = {"Business analytics": "business_tab", "Customer analytics": "customer_tab"}
-            self.app.session_state[key[page]] = tab
-        self.set("radio", "Go to", page)
-
-    def cards(self):
-        return {m.label: m.value for m in self.app.metric}
-
-    def text(self):
-        parts = [*self.app.caption, *self.app.info, *self.app.warning, *self.app.markdown]
-        return "\n".join(part.value for part in parts)
+class PageTestCase(UiTestCase):
+    def open(self, page, content=SALES, **tabs):
+        """Upload the data, convert the dates and open a page with all data selected."""
+        self.upload(content, "sales.csv")
+        self.convert("Order Date")
+        self.go_to(page, **tabs)
+        # The page starts with the last 12 months when there is an earlier year.
+        if "Period" in self.labels("selectbox"):
+            self.set("selectbox", "Period", "all")
 
 
 class PageTests(PageTestCase):
     def test_sales(self):
-        self.open("Business analytics")
+        self.open("Sales")
         cards = self.cards()
         self.assertEqual(cards["Net revenue"], "500.00")
         self.assertEqual(cards["Gross revenue"], "600.00")
@@ -78,7 +50,7 @@ class PageTests(PageTestCase):
         self.assertEqual(cards["Returned orders"], "1")
 
     def test_period_comparison_and_drivers(self):
-        self.open("Business analytics")
+        self.open("Sales")
         self.set("selectbox", "Period", "last_year")
         self.assertEqual(self.widget("metric", "Net revenue").delta, "-300.00 (-75.0%)")
         # 2025: 2 orders of 200. 2026: 1 order of 100 (200 - 100).
@@ -86,7 +58,7 @@ class PageTests(PageTestCase):
         self.assertIn("order value for -100.00", self.text())
 
     def test_finance_and_missing_metrics(self):
-        self.open("Business analytics", tab="Finance")
+        self.open("Finance")
         self.assertEqual(self.cards()["Cost"], "240.00")
         self.assertEqual(self.cards()["Gross profit"], "260.00")
         self.assertEqual(self.cards()["Gross margin"], "52.00%")
@@ -94,28 +66,26 @@ class PageTests(PageTestCase):
         self.assertIn("Needs a budget column", self.text())
 
     def test_finance_without_costs_shows_no_profit(self):
-        self.open("Business analytics", SALES.replace(b"Total Cost", b"Weight"), "Finance")
+        self.open("Finance", SALES.replace(b"Total Cost", b"Weight"))
         self.assertEqual(self.cards()["Gross profit"], "Not available")
         self.assertIn("Gross profit** (Not available)", self.text())
 
     def test_products_and_findings(self):
-        self.open("Business analytics", tab="Products")
+        self.open("Products")
         self.assertEqual(self.cards()["Items with revenue"], "1")  # Lamp: 100 - 100.
-        self.app.session_state["business_tab"] = "Findings"
-        self.app.run()
-        self.check_no_crash()
+        self.go_to("Overview")
         self.assertIn("How it was calculated", self.text())
 
     def test_filters_are_shared_between_pages(self):
-        self.open("Business analytics")
+        self.open("Sales")
         self.set("multiselect", "Country", ["UAE"])
         self.assertEqual(self.cards()["Net revenue"], "300.00")
-        self.go_to("Customer analytics")
+        self.go_to("Customers")
         self.assertEqual(self.cards()["Customers"], "1")
-        self.assertIn("Country\\: UAE", self.text())
+        self.assertIn("Country\\: UAE", self.labels("button"))
 
     def test_customer_tabs(self):
-        self.open("Customer analytics")
+        self.open("Customers")
         self.assertEqual(self.cards()["Customers"], "2")
         self.assertEqual(self.cards()["Revenue per customer"], "250.00")
         for tab in ["Segments (RFM)", "Retention", "Churn and value"]:
@@ -125,10 +95,10 @@ class PageTests(PageTestCase):
         self.assertIn("Estimate:", self.text())
 
     def test_pages_explain_what_is_missing(self):
-        self.app.file_uploader[0].set_value(("x.csv", b"Name,Age\nA,3\n", "text/csv")).run()
+        self.upload(b"Name,Age\nA,3\n", "x.csv")
         for page, needed in [
-            ("Business analytics", "needs a revenue column"),
-            ("Customer analytics", "needs a customer column"),
+            ("Sales", "needs a revenue column"),
+            ("Customers", "needs a customer column"),
         ]:
             self.go_to(page)
             self.assertIn(needed, self.text())
@@ -136,14 +106,17 @@ class PageTests(PageTestCase):
     def test_sample_data_works_on_every_page_and_can_be_closed(self):
         self.widget("button", "Try the sample data").click().run()
         self.check_no_crash()
-        for page, tabs in [
-            ("Business analytics", ["Sales", "Products", "Finance", "Findings"]),
-            ("Customer analytics",
-             ["Overview", "Segments (RFM)", "Retention", "Churn and value"]),
-        ]:  # fmt: skip
-            for tab in tabs:
-                self.go_to(page, tab)
+        self.assertEqual(self.page(), "Overview")
+        tabs = ["Overview", "Segments (RFM)", "Retention", "Churn and value"]
+        pages = [(name, {}) for name in PAGE_NAMES]
+        pages += [("Customers", {"customer_tab": tab}) for tab in tabs]
+        pages += [("Explore", {"explore_tab": "Distribution and statistics"})]
+        for page, chosen in pages:
+            with self.subTest(page, **chosen):
+                self.go_to(page, **chosen)
+                self.assertEqual(self.page(), page)
                 self.assertEqual([e.value for e in self.app.error], [])
+        self.go_to("Upload")
         self.widget("button", "Close this dataset").click().run()
         self.check_no_crash()
         self.assertIn("Upload a CSV", self.text())
@@ -170,8 +143,7 @@ class CopilotTests(PageTestCase):
         self.assertIn("Answered by: Offline rules", self.text())
         self.ask("How is the weather?")
         self.assertIn("will not guess", self.text())
-        self.go_to("Data and dashboard")
-        self.open("Data and dashboard", SALES.replace(b"300", b"400"))
+        self.open("Upload", SALES.replace(b"300", b"400"))
         self.go_to("AI Copilot")
         self.assertNotIn("500.00", self.text())  # Old answers are gone.
 
@@ -246,7 +218,8 @@ class DatabasePageTests(PageTestCase):
         self.widget("button", "Open for analysis").click().run()
         self.check_no_crash()
         # The table replaces the uploaded file on every page.
-        self.go_to("Business analytics")
+        self.go_to("Sales")
+        self.set("selectbox", "Period", "all")
         self.assertIn("MySQL table sales", self.text())
         self.assertEqual(self.cards()["Net revenue"], "500.00")
 
@@ -289,7 +262,8 @@ class ForecastingTests(PageTestCase):
 class ReportPageTests(PageTestCase):
     def test_create_and_change(self):
         self.widget("button", "Try the sample data").click().run()
-        self.go_to("Executive reports")
+        self.go_to("Executive Reports")
+        self.set("selectbox", "Period", "all")
         self.assertFalse(self.app.get("download_button"))
         self.widget("button", "Create report").click().run()
         self.check_no_crash()
@@ -301,7 +275,7 @@ class ReportPageTests(PageTestCase):
         self.assertIn("Create the report again", self.text())
 
     def test_small_file(self):
-        self.open("Executive reports")
+        self.open("Executive Reports")
         self.widget("button", "Create report").click().run()
         self.check_no_crash()
         self.assertIn("A forecast needs at least 6 months with activity", self.text())
@@ -322,7 +296,6 @@ class SqlCopilotTests(PageTestCase):
     def test_write_review_and_run(self):
         self.go_to("SQL Copilot")
         self.assertIn("Open a dataset, or connect", self.text())
-        self.go_to("Data and dashboard")
         self.open("SQL Copilot")
         self.ask("yearly revenue")
         self.assertIn("GROUP BY", self.app.text_area[0].value)
@@ -349,7 +322,7 @@ class SqlCopilotTests(PageTestCase):
         self.widget("button", "Run").click().run()
         self.widget("button", "Analyse this result as a dataset").click().run()
         self.check_no_crash()
-        self.assertIn("Using: SQL result", self.text())
+        self.assertIn("**SQL result", self.text())
 
 
 class AccountPageTests(PageTestCase):
@@ -380,6 +353,10 @@ class AccountPageTests(PageTestCase):
         self.widget("button", "Sign in").click().run()
         self.check_no_crash()
 
+    def is_inside(self):
+        """Every page of the app has a title; the sign-in form has none."""
+        return len(self.app.title) > 0
+
     def open_tab(self, name):
         self.app.session_state["settings_tab"] = name
         self.app.run()
@@ -387,10 +364,10 @@ class AccountPageTests(PageTestCase):
 
     def test_nothing_is_visible_before_signing_in(self):
         self.assertFalse(self.app.file_uploader)
-        self.assertFalse(self.app.radio)
+        self.assertFalse(self.is_inside())
         self.sign_in("ann", "wrong password")
         self.assertIn("wrong", self.app.error[0].value)
-        self.assertFalse(self.app.radio)
+        self.assertFalse(self.is_inside())
 
     def test_save_open_and_sign_out(self):
         self.sign_in("ann")
@@ -401,11 +378,11 @@ class AccountPageTests(PageTestCase):
         self.check_no_crash()
         self.widget("button", "Open").click().run()
         self.check_no_crash()
-        self.assertIn("Using: sales.csv", self.text())
+        self.assertIn("**sales.csv**", self.text())
         self.go_to("Database")
         self.assertIn("Only administrators", self.text())
         self.widget("button", "Sign out").click().run()
-        self.assertFalse(self.app.radio)
+        self.assertFalse(self.is_inside())
         self.assertNotIn("stored_dataset", self.app.session_state)
         # The next person in the same browser tab sees nothing of it.
         self.sign_in("boss")
@@ -422,7 +399,7 @@ class AccountPageTests(PageTestCase):
         accounts.set_access(self.engine, boss, ann.id, "user", False)
         self.app.run()
         self.check_no_crash()
-        self.assertFalse(self.app.radio)
+        self.assertFalse(self.is_inside())
         self.assertIn("signed out", self.text())
 
     def test_admin_adds_a_user_who_must_change_the_password(self):
@@ -436,25 +413,24 @@ class AccountPageTests(PageTestCase):
         self.widget("button", "Sign out").click().run()
         self.sign_in("zoe")
         self.assertIn("Choose your own password", self.text())
-        self.assertFalse(self.app.radio)
+        self.assertFalse(self.is_inside())
         new = "quite different words"
         for label, value in [("Current password", self.PASSWORD), ("New password", new),
                              ("Repeat the new password", new)]:  # fmt: skip
             self.widget("text_input", label).set_value(value)
         self.widget("button", "Change password").click().run()
         self.check_no_crash()
-        self.assertTrue(self.app.radio)
+        self.assertTrue(self.is_inside())
 
 
 class QualityReportTests(PageTestCase):
     def test_problems_and_history(self):
         self.widget("button", "Try the sample data").click().run()
-        self.app.session_state["open_tab"] = "Data quality"
-        self.app.run()
-        self.check_no_crash()
+        self.go_to("Data Quality")
         self.assertIn("None. This is the data as it was loaded", self.text())
-        self.widget("button", "Clean data").click().run()
-        self.check_no_crash()
+        self.go_to("Cleaning")
+        self.click("Clean data")
+        self.go_to("Data Quality")
         self.assertIn("1. ", " ".join(t.value for t in self.app.get("text")))
         names = [b.proto.label for b in self.app.get("download_button")]
         self.assertIn("Download quality report", names)

@@ -6,6 +6,7 @@ import time
 import streamlit as st
 
 from dashboard.kpi_view import escape
+from dashboard.navigation import PAGE_NAMES, get_current_name
 from dashboard.selection import Source, use_stored_dataset
 from src import accounts, ai_analyst, ai_claude, database
 from src.accounts import AccountError, User
@@ -103,8 +104,8 @@ def show_sign_in(engine) -> None:
         return
     forget_session()
     st.session_state.update(user=user, last_active=time.monotonic())
-    if start_page := accounts.get_start_page(engine, user):
-        st.session_state["page"] = start_page
+    if start_page := get_current_name(accounts.get_start_page(engine, user)):
+        st.session_state["go_to"] = start_page
     st.rerun()
 
 
@@ -229,8 +230,8 @@ def show_datasets(user: User, source: Source | None) -> None:
 
 def show_account(user: User) -> None:
     engine = get_app_engine()
-    pages = st.session_state["page_names"]
-    saved = accounts.get_start_page(engine, user)
+    pages = PAGE_NAMES
+    saved = get_current_name(accounts.get_start_page(engine, user))
     chosen = st.selectbox("Page to open after signing in", pages,
                           pages.index(saved) if saved in pages else 0)  # fmt: skip
     if chosen != (saved or pages[0]):

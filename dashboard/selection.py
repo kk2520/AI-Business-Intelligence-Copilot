@@ -1,8 +1,4 @@
-"""The filter bar shared by all analysis pages.
-
-It uses the same widgets and keys as the Dashboard tab, so a filter chosen on one
-page is still active on the next.
-"""
+"""The selection that all analysis pages work with, and small shared pieces."""
 
 from dataclasses import dataclass, replace
 from datetime import date
@@ -12,6 +8,7 @@ import streamlit as st
 
 from dashboard import kpi_view
 from dashboard.kpi_view import Display, Period
+from dashboard.toolbar import show_toolbar
 from src import kpis
 from src.column_roles import ColumnRoles
 
@@ -30,7 +27,7 @@ class Source:
 
 @dataclass(frozen=True)
 class Selection:
-    """The rows and columns chosen in the filter bar."""
+    """The rows and columns chosen in the toolbar."""
 
     source: Source
     roles: ColumnRoles
@@ -55,8 +52,10 @@ class Selection:
 
     @property
     def wants_comparison(self) -> bool:
-        """True when a comparison was asked for, even if the data does not cover it."""
-        return self.period is not None and self.period.comparison != "none"
+        """False when the user switched the comparison off, or without dates."""
+        if self.period is None:
+            return False
+        return self.period.chosen is None or self.period.comparison != "none"
 
     @property
     def undated(self) -> pd.DataFrame:
@@ -80,29 +79,31 @@ def use_stored_dataset(name: str, data: pd.DataFrame) -> None:
     number = state.get("stored_number", 0) + 1
     state["stored_number"] = number
     state["stored_dataset"] = (number, name, data)
-    # A new key empties the file uploader; a file there would take priority.
+    state.pop("upload", None)
+    # A new key empties the upload field.
     state["uploader_number"] = state.get("uploader_number", 0) + 1
 
 
-def choose_selection(source: Source, comparison: bool = True) -> Selection | None:
-    """Show the filter bar and return the selection, or None if there is nothing."""
+def choose_selection(source: Source, mode: str = "full") -> Selection | None:
+    """Show the filter toolbar and return the selection, or None if there is nothing.
+
+    See show_toolbar() for the modes.
+    """
     df = source.data
     if df.empty:
         st.warning("There are no rows left. Go back to the original data.")
         return None
     kpi_view.reset_when_data_changed(source.version)
-    roles = kpi_view.choose_roles(df, source.percentages)
-    with st.expander("Filters", expanded=True):
-        currency = kpi_view.choose_currency(df, roles)
-        period = kpi_view.choose_period(df, roles)
-        if period == "incomplete":
-            st.info("Choose an end date to continue.")
-            return None
-        values = kpi_view.choose_values(df, roles)
-        st.button("Reset filters", on_click=kpi_view.reset_filters)
+    roles, currency, period, values = show_toolbar(df, source.percentages, mode)
+    if period == "incomplete":
+        st.info("Choose an end date to continue.")
+        return None
 
     start, end = period.chosen if period and period.chosen else (None, None)
-    st.session_state["kpi_has_filters"] = bool(start or any(values.values()))
+    st.session_state["kpi_has_filters"] = bool(
+        any(values.values())
+        or (period and not st.session_state["kpi_is_default_period"])
+    )
     is_filled = any("with Unknown" in change for change in source.cleaning_report)
     data = prepare(source, roles, currency, ("Unknown",) if is_filled else ())
     filters = kpis.Filters(start, end, values)
@@ -110,18 +111,21 @@ def choose_selection(source: Source, comparison: bool = True) -> Selection | Non
     if not len(selected):  # ".empty" is also true without usable columns.
         st.warning("No rows match these filters. Change or reset them.")
         return None
-    earlier, earlier_dates = (None, None)
-    if comparison:
-        earlier, earlier_dates = kpi_view.get_earlier(df, data, roles, period, values)
+    earlier, earlier_dates = kpi_view.get_earlier(df, data, roles, period, values)
     selection = Selection(
         source, roles, currency, data, selected, earlier, earlier_dates, period, filters
     )
-    st.caption(f"**Source:** {kpi_view.escape(source.name)} | "
-               f"{kpi_view.escape(selection.describe())}")
+    note = f"{len(selected):,} of {len(data):,} rows selected"
+    if selection.dates:
+        note += f" | {kpi_view.format_range(*selection.dates)}"
+    if earlier_dates:
+        note += f" | Changes are compared with {kpi_view.format_range(*earlier_dates)}"
+    st.caption(note)
     if kpis.has_repeated_totals(df, roles):
         st.warning(
             "Most orders show the same revenue on every line. The column may hold the "
-            "total of the whole order, which would count it several times."
+            "total of the whole order, which would count it several times. If so, choose "
+            "another revenue column under **Columns**, or quantity and unit price."
         )
     return selection
 

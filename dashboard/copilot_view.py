@@ -27,7 +27,10 @@ def show_copilot(source: Source) -> None:
         st.warning("There are no rows left. Go back to the original data.")
         return
     kpi_view.reset_when_data_changed(source.version)
-    roles = kpi_view.choose_roles(source.data, source.percentages)
+    with st.popover("Columns", icon=":material/view_column:"):
+        roles, notes = kpi_view.choose_roles(source.data, source.percentages)
+    if notes:
+        st.info("\n\n".join(notes))
     currency = kpi_view.choose_currency(source.data, roles)
     is_filled = any("with Unknown" in change for change in source.cleaning_report)
     data = prepare(source, roles, currency, ("Unknown",) if is_filled else ())

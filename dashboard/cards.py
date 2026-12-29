@@ -59,7 +59,8 @@ def make_card(
 
 def make_custom_card(
     selection: Selection, display: Display, calculate: Callable[[pd.DataFrame], float | None],
-    formula: str, better: str = "up", reason: str = "The selected rows have no values.",
+    formula: str, better: str = "up", source: str = "",
+    reason: str = "The selected rows have no values.",
 ) -> Card:
     """Build a card for a figure that is not one of the KPI keys, such as a share."""
     value = calculate(selection.selected)
@@ -72,7 +73,7 @@ def make_custom_card(
             selection.selected, calculate, *selection.dates
         )
     return Card(
-        display, value, before, formula, source=get_columns(selection, "revenue"),
+        display, value, before, formula, source=source or get_columns(selection, "revenue"),
         better=better, series=tuple(series), step=step,
     )  # fmt: skip
 

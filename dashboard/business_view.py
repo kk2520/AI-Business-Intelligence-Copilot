@@ -22,34 +22,43 @@ ITEM_ROLES = {"product": "Product", "category": "Category", "country": "Country 
 KIND_LABELS = {"risk": "Risk", "opportunity": "Opportunity", "fact": "Fact"}
 
 
-@st.fragment
-def show_business(source: Source) -> None:
-    """Show the page. Only the open tab is calculated."""
+def choose_business(source: Source) -> Selection | None:
     selection = choose_selection(source)
-    if selection is None:
-        return
-    if "amount" not in selection.data:
+    if selection is not None and "amount" not in selection.data:
         st.info(
             "Sales analysis needs a revenue column, or both a quantity and a unit "
-            "price column. Choose them under **Columns used** above."
+            "price column. Choose them under **Columns** above."
         )
-        return
-    sales, products, finance, findings = st.tabs(
-        ["Sales", "Products", "Finance", "Findings"],
-        key="business_tab", on_change="rerun",
-    )  # fmt: skip
-    if sales.open:
-        with sales:
-            show_sales(selection)
-    if products.open:
-        with products:
-            show_products(selection)
-    if finance.open:
-        with finance:
-            show_finance(selection)
-    if findings.open:
-        with findings:
-            show_findings(selection)
+        return None
+    return selection
+
+
+@st.fragment
+def show_overview_page(source: Source) -> None:
+    st.title("Overview")
+    if (selection := choose_business(source)) is not None:
+        show_findings(selection)
+
+
+@st.fragment
+def show_sales_page(source: Source) -> None:
+    st.title("Sales")
+    if (selection := choose_business(source)) is not None:
+        show_sales(selection)
+
+
+@st.fragment
+def show_products_page(source: Source) -> None:
+    st.title("Products")
+    if (selection := choose_business(source)) is not None:
+        show_products(selection)
+
+
+@st.fragment
+def show_finance_page(source: Source) -> None:
+    st.title("Finance")
+    if (selection := choose_business(source)) is not None:
+        show_finance(selection)
 
 
 def get_values(selection: Selection, kpi: kpis.KpiKey) -> tuple[float | None, float | None]:
@@ -163,7 +172,7 @@ def show_products(selection: Selection) -> None:
         if getattr(selection.roles, role)
     }  # fmt: skip
     if not roles:
-        st.info("Choose a product, category or country column under **Columns used**.")
+        st.info("Choose a product, category or country column under **Columns**.")
         return
     role = st.segmented_control(
         "Analyse by", list(roles), format_func=ITEM_ROLES.get, default=next(iter(roles)),

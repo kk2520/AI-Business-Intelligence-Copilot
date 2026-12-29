@@ -217,7 +217,7 @@ def _suggest(df: pd.DataFrame, rule: _Rule) -> RoleSuggestion:
     if text and rule.kind in ("date", "money", "number"):
         return RoleSuggestion(
             note=f"{', '.join(text)} is stored as text. Convert it in the "
-            "Convert types tab to use it here."
+            "Cleaning page to use it here."
         )
     return RoleSuggestion()
 
