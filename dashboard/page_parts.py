@@ -69,8 +69,8 @@ def open_header(name: str):
 def show_ask_ai(questions: list[str]) -> None:
     with st.popover("Ask AI", icon=":material/auto_awesome:", type="primary"):
         st.caption(
-            "Opens the AI Copilot. It answers for the complete dataset, without the filters "
-            "of this page."
+            "Opens the AI Copilot. It uses the period and filters chosen here, unless your "
+            "question names others."
         )
         for question in questions:
             if st.button(question, key=f"ask-{question}", width="stretch"):

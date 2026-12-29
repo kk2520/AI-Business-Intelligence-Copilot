@@ -107,12 +107,19 @@ def _answer(dataset: Dataset, question: str) -> tuple[str, list[ToolResult], lis
         return _answer_unusual(dataset, text)
 
     period, period_text = find_period(text, dataset.span)
+    if period == (None, None) and dataset.period:
+        start, end = dataset.period
+        period_text = f"No period was named, so the period of the toolbar is used ({start} to {end})."
     if period_text:
         assumptions.append(period_text)
     filters = find_filters(text, get_label_options(dataset))
     if filters:
         named = "; ".join(f"{f['dimension']}: {', '.join(f['values'])}" for f in filters)
         assumptions.append(f"Only rows with {named}.")
+    named_columns = {getattr(dataset.roles, f["dimension"]) for f in filters}
+    for column, chosen in dataset.values.items():
+        if chosen and column not in named_columns:
+            assumptions.append(f"Filter of the toolbar: {column}: {', '.join(chosen)}.")
     arguments = {"start": period[0], "end": period[1], "filters": filters or None}
 
     kpi = next((k for k, words in KPI_WORDS if re.search(words, text)), None)
@@ -165,6 +172,9 @@ def find_period(
     note = f" Counted back from the newest date in the data ({last}), not from today."
     chosen: tuple[date, date] | None = None
     month_start = last.replace(day=1)
+    if re.search(r"\ball (time|data|years|periods)\b|since the (start|beginning)|\bso far\b", text):
+        # Named dates also replace a period chosen in the toolbar.
+        return tuple(map(str, span)), f"All data is used ({span[0]} to {last})."
     if match := re.search(r"\bq([1-4])\s*(?:of\s*)?(\d{4})", text):
         quarter, year = int(match[1]), int(match[2])
         chosen, note = (date(year, 3 * quarter - 2, 1), _month_end(year, 3 * quarter)), ""
@@ -261,6 +271,9 @@ def _answer_kpi(dataset, arguments, kpi, assumptions):
 
 def _answer_ranking(dataset, text, arguments, kpi, dimension, assumptions):
     is_lowest = re.search(LOWEST_WORDS, text)
+    # The calculation leaves out a filter on the ranked column and says so in a note.
+    column = getattr(dataset.roles, dimension)
+    assumptions = [a for a in assumptions if not a.startswith(f"Filter of the toolbar: {column}:")]
     result = run_tool(
         dataset, "rank_items",
         arguments | {"dimension": dimension, "kpi": kpi, "limit": find_limit(text, 5),
@@ -298,14 +311,16 @@ def _answer_comparison(dataset, text, arguments, kpi, assumptions):
     span = dataset.span
     if span is None:
         raise ToolError("A comparison needs a date column.")
-    if arguments["start"] is None:
+    if arguments["start"] is None and dataset.period:
+        arguments = arguments | {"start": str(dataset.period[0]), "end": str(dataset.period[1])}
+    elif arguments["start"] is None:
         chosen = kpis.get_preset_range("last_month", *span)
         if chosen is None:
             raise ToolError("The data does not contain a complete month to compare.")
         arguments = arguments | {"start": str(chosen[0]), "end": str(chosen[1])}
         assumptions = [a for a in assumptions if not a.startswith("No period")]
         assumptions.append(f"No period was named, so the last full month is used ({chosen[0]:%B %Y}).")
-    mode = "last_year" if re.search(r"(with|to|than) (the )?(same|last year)|year[- ]over", text) else "previous"
+    mode = "last_year" if re.search(r"(with|to|than) (the )?(same|last year)|year[- ]over", text) else dataset.comparison
     result = run_tool(dataset, "compare_periods", arguments | {"kpi": kpi, "compare_with": mode})
     v, money = result.values, dataset.currency
     change = v["change"]

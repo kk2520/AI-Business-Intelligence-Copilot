@@ -150,6 +150,19 @@ class CopilotTests(PageTestCase):
         self.go_to("AI Copilot")
         self.assertNotIn("500.00", self.text())  # Old answers are gone.
 
+    def test_answers_agree_with_the_cards_of_a_filtered_page(self):
+        self.widget("button", "Try the sample data").click().run()
+        self.go_to("Sales")
+        self.set("multiselect", "Country", ["UAE"])
+        revenue = self.cards()["Net revenue"]
+        self.assertEqual(revenue, "AED 449,619")
+        self.go_to("AI Copilot")
+        self.ask("What is our total revenue?")
+        self.assertIn(f"**Net revenue** is **{revenue}**", self.text())
+        self.assertIn("Filter of the toolbar\\: Country\\: UAE", self.text())
+        self.set("multiselect", "Country", [])
+        self.assertIn(revenue, self.text())  # Earlier answers stay and state their filters.
+
     def test_example_buttons(self):
         self.widget("button", "Try the sample data").click().run()
         self.go_to("AI Copilot")

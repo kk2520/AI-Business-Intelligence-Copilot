@@ -15,7 +15,7 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 2 Navigation and shared toolbar | Done |
 | 3 Overview, Sales, Products, Finance | Done |
 | 4 Customers, Forecasting, Explore | Done |
-| 5 AI Copilot with the filters of a page, SQL Copilot, Executive Reports | Open |
+| 5 AI Copilot with the filters of a page, SQL Copilot, Executive Reports | Done |
 | 6 Upload, Data Quality, Cleaning, Database, Settings, sign-in | Open; they work in the new navigation with their earlier content |
 | 7 Small screens, accessibility, speed | Open |
 

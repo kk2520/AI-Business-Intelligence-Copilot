@@ -23,7 +23,8 @@ def show_reports(source: Source) -> None:
     selection = choose_selection(source)
     if selection is None:
         return
-    with st.container(border=True):
+    with st.container(key="card_report_settings"):
+        st.subheader("Content")
         title = st.text_input("Title", "Executive report", max_chars=80, key="report_title")
         chosen = st.multiselect(
             "Sections", list(SECTIONS), list(SECTIONS), format_func=SECTIONS.get,
@@ -57,6 +58,7 @@ def show_reports(source: Source) -> None:
         return
     _, made, (pdf, excel) = saved
     name = re.sub(r"[^A-Za-z0-9]+", "_", made.title).strip("_").lower() or "report"
+    st.success("The report is ready. The preview below has the same content.")
     left, right = st.columns(2)
     left.download_button("Download PDF", pdf, f"{name}.pdf", "application/pdf", width="stretch")
     right.download_button("Download Excel", excel, f"{name}.xlsx", EXCEL_TYPE, width="stretch")
@@ -79,15 +81,18 @@ def get_input(selection) -> ReportInput:
 
 
 def show_preview(made: Report) -> None:
-    st.header(escape(made.title))
-    st.caption(" | ".join(f"**{name}:** {escape(value)}" for name, value in made.facts))
-    st.subheader("Executive summary")
-    st.markdown("\n".join(f"- {escape(line)}" for line in made.summary))
+    with st.container(key="card_report_summary"):
+        st.header(escape(made.title))
+        st.caption(" | ".join(f"**{name}:** {escape(value)}" for name, value in made.facts))
+        st.subheader("Executive summary")
+        st.markdown("\n".join(f"- {escape(line)}" for line in made.summary))
     for section in made.sections:
-        show_section(section)
+        with st.container(key=f"card_report_{section.key}"):
+            show_section(section)
     if made.left_out:
-        st.subheader("Not included")
-        st.markdown("\n".join(f"- {escape(line)}" for line in made.left_out))
+        with st.container(key="card_report_left_out"):
+            st.subheader("Not included")
+            st.markdown("\n".join(f"- {escape(line)}" for line in made.left_out))
 
 
 def show_section(section: Section) -> None:
@@ -126,7 +131,7 @@ def show_chart(chart: Chart, key: str) -> None:
                          color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         drawing.update_yaxes(type="category", autorange="reversed")
     st.write(f"**{escape(chart.title + unit)}**")
-    st.plotly_chart(style_chart(drawing, 320), width="stretch", key=key)
+    st.plotly_chart(style_chart(drawing, 320), width="stretch", key=key, alt=chart.title)
 
 
 def show_report_table(table: Table) -> None:

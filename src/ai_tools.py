@@ -46,6 +46,11 @@ class Dataset:
     data: pd.DataFrame  # The result of kpis.prepare_data() for the complete dataset.
     roles: ColumnRoles
     currency: str | None = None
+    # The filters of the toolbar. They are defaults: a period or a value named in the
+    # question replaces them. Everything the answer covers is stated in its title.
+    period: tuple[date, date] | None = None  # None: all data
+    values: dict[str, tuple[str, ...]] = field(default_factory=dict)  # Column -> values
+    comparison: str = "previous"  # Or "last_year"
 
     @property
     def span(self) -> tuple[date, date] | None:
@@ -126,15 +131,24 @@ def _read_limit(value: Any) -> int:
     return value
 
 
-def _select(dataset: Dataset, arguments: dict[str, Any]) -> tuple[pd.DataFrame, kpis.Filters]:
-    """Return the rows for the start, end and filters of a request."""
+def _select(
+    dataset: Dataset, arguments: dict[str, Any], ignored: str | None = None
+) -> tuple[pd.DataFrame, kpis.Filters]:
+    """Return the rows for the start, end and filters of a request.
+
+    Args:
+        ignored: A column whose toolbar filter is not used, because the request compares
+            its values.
+    """
     start = _read_date(arguments.get("start"), "start")
     end = _read_date(arguments.get("end"), "end")
+    if start is None and end is None and dataset.period:
+        start, end = dataset.period
     if start and end and start > end:
         raise ToolError("start must not be after end.")
     if (start or end) and dataset.span is None:
         raise ToolError("This dataset has no date column, so periods are not available.")
-    values: dict[str, tuple[str, ...]] = {}
+    values = {c: v for c, v in dataset.values.items() if v and c != ignored}
     for item in arguments.get("filters") or []:
         if not isinstance(item, dict) or not {"dimension", "values"} <= set(item):
             raise ToolError("Each filter needs a dimension and values.")
@@ -178,8 +192,33 @@ def _describe(filters: kpis.Filters, dataset: Dataset) -> str:
     if span:
         start, end = filters.start or span[0], filters.end or span[1]
         parts.append(f"{start} to {end}")
-    parts += [f"{column}: {', '.join(v)}" for column, v in filters.values.items() if v]
+    parts += _name_values(dataset, filters.values)
     return "; ".join(parts) or "all rows"
+
+
+def _name_values(dataset: Dataset, values: dict[str, tuple[str, ...]]) -> list[str]:
+    """Name the chosen values. These texts may be sent to a model.
+
+    The toolbar can filter by any column, such as a customer name. Only products,
+    categories and countries are named; for other columns the number has to do.
+    """
+    roles = dataset.roles
+    public = {roles.product, roles.category, roles.country} - {roles.customer}
+    return [
+        f"{column}: {', '.join(chosen) if column in public else f'{len(chosen)} chosen'}"
+        for column, chosen in values.items() if chosen
+    ]  # fmt: skip
+
+
+def _get_context(dataset: Dataset) -> tuple[pd.DataFrame, date, str]:
+    """Return the history for estimates: the toolbar values, and all dates up to its end."""
+    filters = kpis.Filters(values=dataset.values)
+    data = dataset.data[kpis.get_filter_mask(dataset.df, filters)]
+    end = dataset.span[1]
+    if dataset.period:
+        end = min(end, dataset.period[1])
+    chosen = "; ".join(_name_values(dataset, dataset.values))
+    return data, end, f" ({chosen})" if chosen else ""
 
 
 def _get_period_notes(filters: kpis.Filters, dataset: Dataset) -> tuple[str, ...]:
@@ -220,6 +259,8 @@ def describe_dataset(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
             values[f"{dimension}_count"] = len(options)
             if len(options) <= 50:
                 values[f"{dimension}_values"] = [o[:MAX_LABEL_LENGTH] for o in options]
+    if active := describe_filters(dataset):
+        values["active_filters"] = active  # The counts describe the complete dataset.
     return ToolResult(
         "describe_dataset", {}, "What the dataset contains", "Column roles and counts", values
     )
@@ -297,14 +338,19 @@ def compare_periods(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
 
 
 def rank_items(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
-    selected, filters = _select(dataset, arguments)
     dimension = _read_choice(arguments.get("dimension"), DIMENSIONS, "dimension")
     column = _get_column(dataset, dimension)
+    # "Which country is the strongest" has no useful answer within one country.
+    selected, filters = _select(dataset, arguments, ignored=column)
     kpi = _check_kpi(dataset, arguments.get("kpi"))
     limit = _read_limit(arguments.get("limit"))
     order = _read_choice(arguments.get("order"), ("highest", "lowest"), "order")
     table = kpis.calculate_breakdown(selected, kpi, dataset.df[column])
     notes = list(_get_period_notes(filters, dataset))
+    if dataset.values.get(column) and not filters.values.get(column):
+        notes.append(
+            f"The filter on {column} is not used here, because its values are compared."
+        )
     if dimension == "customer":
         known = table["category"] != "(missing)"
         if (~known).any():
@@ -383,15 +429,25 @@ def get_customer_segments(dataset: Dataset, arguments: dict[str, Any]) -> ToolRe
 
 
 def get_findings(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
-    """Risks, opportunities and facts, comparing the last full month with the one before."""
+    """Risks, opportunities and facts of the toolbar period, or of all data.
+
+    A change in revenue compares the toolbar period, or else the last full month, with
+    the period before.
+    """
+    selected, filters = _select(dataset, {})
+    if not len(selected):
+        raise ToolError(f"There are no rows for {_describe(filters, dataset)}.")
     earlier = None
-    data, period = dataset.data, "all data"
+    data, period = selected, "all data"
     span = dataset.span
-    if span and (chosen := kpis.get_preset_range("last_month", *span)):
-        before = kpis.get_previous_period(*chosen)
+    mode = dataset.comparison if dataset.period else "previous"
+    if span and (chosen := dataset.period or kpis.get_preset_range("last_month", *span)):
+        before = kpis.get_previous_period(*chosen, mode)
         if before[0] >= span[0]:
             in_range = lambda dates: dataset.data[  # noqa: E731
-                kpis.get_filter_mask(dataset.df, kpis.Filters(*dates), dataset.roles.date)
+                kpis.get_filter_mask(
+                    dataset.df, kpis.Filters(*dates, filters.values), dataset.roles.date
+                )
             ]
             earlier, data = in_range(before), in_range(chosen)
             period = f"{chosen[0]} to {chosen[1]} compared with {before[0]} to {before[1]}"
@@ -399,7 +455,7 @@ def get_findings(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
     if earlier is not None:
         recent = insights.find_insights(dataset.df, data, dataset.roles, dataset.currency, earlier)
         found = [i for i in recent if i.title in ("Revenue fell", "Revenue grew")]
-    found += insights.find_insights(dataset.df, dataset.data, dataset.roles, dataset.currency)
+    found += insights.find_insights(dataset.df, selected, dataset.roles, dataset.currency)
     if not found:
         raise ToolError("There is not enough information for findings in this dataset.")
     order = {"risk": 0, "opportunity": 1, "fact": 2}
@@ -409,7 +465,7 @@ def get_findings(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
           "calculation": i.calculation} for i in found]
     )  # fmt: skip
     return ToolResult(
-        "get_findings", {}, "Findings",
+        "get_findings", {}, f"Findings ({_describe(filters, dataset)})",
         "Fixed rules applied to calculated figures. Suggestions are ideas, not facts",
         {"revenue_change_period": period}, table, text_limit=1_000,
     )  # fmt: skip
@@ -424,7 +480,8 @@ def get_forecast(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
         raise ToolError("periods_ahead must be a whole number.")
     if dataset.span is None:
         raise ToolError("This dataset has no date column, so forecasts are not available.")
-    history, notes = forecasting.get_history(dataset.data, kpi, step, *dataset.span)
+    data, end, chosen = _get_context(dataset)
+    history, notes = forecasting.get_history(data, kpi, step, dataset.span[0], end)
     try:
         forecast = forecasting.make_forecast(history, step, ahead)
     except forecasting.ForecastError as error:
@@ -434,10 +491,12 @@ def get_forecast(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
               "average_error_in_test": _to_json(test.mae),
               "average_error_percent": _to_json(test.mape)}  # fmt: skip
     return ToolResult(
-        "get_forecast", arguments, f"Estimate of {KPI_NAMES[kpi].lower()} for the next {ahead} {step}s",
+        "get_forecast", arguments,
+        f"Estimate of {KPI_NAMES[kpi].lower()} for the next {ahead} {step}s{chosen}",
         f"Method: {forecast.method.lower()}. {forecast.reason} The range covers about 80% of cases",
         values, forecast.future, ("line", "period", "forecast"),
-        ("These are estimates based on past values only.", *notes, *forecast.notes),
+        ("These are estimates based on past values only.",
+         f"The past values run from {dataset.span[0]} to {end}.", *notes, *forecast.notes),
     )  # fmt: skip
 
 
@@ -447,10 +506,18 @@ def get_unusual_periods(dataset: Dataset, arguments: dict[str, Any]) -> ToolResu
     step = _read_choice(arguments.get("step"), ("day", "week", "month"), "step")
     if dataset.span is None:
         raise ToolError("This dataset has no date column, so periods are not available.")
-    history, notes = forecasting.get_history(dataset.data, kpi, step, *dataset.span)
+    data, end, chosen = _get_context(dataset)
+    history, notes = forecasting.get_history(data, kpi, step, dataset.span[0], end)
+    # What is usual comes from the whole past, but only the toolbar period is reported.
     found = anomalies.find_unusual_periods(history, step)
+    if dataset.period:
+        start = pd.Timestamp(dataset.period[0])
+        found = found[found["period"] >= start].reset_index(drop=True)
+        history = history[history["period"] >= start]
+        chosen += f" from {dataset.period[0]} to {end}"
     return ToolResult(
-        "get_unusual_periods", arguments, f"Unusual {step}s of {KPI_NAMES[kpi].lower()}",
+        "get_unusual_periods", arguments,
+        f"Unusual {step}s of {KPI_NAMES[kpi].lower()}{chosen}",
         "Compared with the median of the periods around it (robust z-score above 3.5)",
         {"found": len(found), "checked": len(history)},
         found.drop(columns=["score"]) if len(found) else None, None, tuple(notes),
@@ -462,10 +529,12 @@ def get_unusual_periods(dataset: Dataset, arguments: dict[str, Any]) -> ToolResu
 # Descriptions for the model
 # --------------------------------------------------------------------------
 
-_DATE = {"type": ["string", "null"], "description": "ISO date (YYYY-MM-DD), or null for no limit"}
+_DATE = {"type": ["string", "null"], "description": "ISO date (YYYY-MM-DD). Null for both start and end uses the period "
+         "chosen in the app, or all data"}
 _FILTERS = {
     "type": ["array", "null"],
-    "description": "Only rows with these exact values; null for all rows",
+    "description": "Only rows with these exact values. They replace the app's filter on the "
+    "same dimension; its other filters stay active",
     "items": {
         "type": "object",
         "properties": {
@@ -540,6 +609,15 @@ TOOLS: dict[str, Tool] = {
         "risks, priorities and recommendations.", {}, get_findings,
     ),
 }  # fmt: skip
+
+
+def describe_filters(dataset: Dataset) -> str:
+    """Return the active toolbar filters in words, or '' when there are none."""
+    if not dataset.period and not any(dataset.values.values()):
+        return ""
+    return _describe(
+        kpis.Filters(*(dataset.period or (None, None)), dataset.values), dataset
+    )
 
 
 def get_tool_definitions() -> list[dict[str, Any]]:
