@@ -20,7 +20,7 @@ The tests need no network, API key or MySQL server, and only use invented data.
 | `test_forecasting` | Forecasts, ranges, unusual values, statistics |
 | `test_report` | Figures, PDF structure and text, Excel content, formula protection |
 | `test_accounts` | Passwords, locking, roles, separation of users, production rules |
-| `test_app`, `test_kpi_view`, `test_pages` | The user interface with Streamlit's `AppTest` |
+| `test_app`, `test_kpi_view`, `test_pages`, `test_analysis_pages` | The user interface with Streamlit's `AppTest` |
 
 ## Check by hand after changes to the interface
 

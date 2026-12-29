@@ -31,6 +31,7 @@ calculations know nothing about the interface or the AI, so each part is tested 
 | `data_loader`, `transformer`, `data_cleaner`, `quality` | Load, convert, clean, check |
 | `analytics`, `stats` | General statistics for any table |
 | `column_roles`, `kpis` | Meaning of columns; the only place with KPI formulas |
+| `periods` | Starting period, steps of small charts, "how was this calculated" texts |
 | `business`, `customers`, `insights` | Products, returns, margins, segments, rule-based findings |
 | `forecasting`, `anomalies` | Forecasts tested on the past; unusual values |
 | `ai_tools`, `ai_checks` | Calculations that the Copilot may use; check of the numbers in answers |
@@ -40,8 +41,20 @@ calculations know nothing about the interface or the AI, so each part is tested 
 | `report`, `report_pdf`, `pdf_writer`, `report_excel` | Content of a report and its files |
 | `accounts` | Users, saved datasets, audit log |
 
-Each page has a file in `dashboard/`. `selection.py` holds the filters and small helpers
-that the pages share, `auth_view.py` the sign-in and Settings.
+## The interface
+
+| File in `dashboard/` | Responsibility |
+|---|---|
+| `app.py`, `navigation.py` | Sign-in, menu, which page to show |
+| `datasets.py` | The open dataset and everything the user changed |
+| `toolbar.py`, `selection.py` | The one shared set of filters, and the rows it selects |
+| `cards.py`, `charts.py`, `page_parts.py` | KPI card, clickable charts, header, path, export |
+| `overview_view`, `sales_view`, `products_view`, `finance_view`, `customer_view`, `forecast_view`, `explore_view` | Analysis pages |
+| `copilot_view`, `sql_view`, `data_view`, `database_view`, `report_view`, `auth_view` | The other pages |
+| `chart_style.py`, `style.css`, `.streamlit/config.toml` | Colours and look |
+
+A click on a chart only changes the filters of the toolbar. Cards, charts, tables and
+exports all read the same selection, so they cannot disagree.
 
 ## Safety in layers
 
@@ -57,5 +70,6 @@ that the pages share, `auth_view.py` the sign-in and Settings.
 ## Shared memory
 
 `st.cache_data` is shared by all sessions. Its key is the complete content of the file, so
-only somebody who uploads the same file gets the cached result. Everything else lives in
+only somebody who uploads the same file gets the cached result. Everything else, also the
+remembered results of the last selections, lives in
 the session and is cleared when a user signs out.

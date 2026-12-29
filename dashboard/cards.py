@@ -107,7 +107,8 @@ def show_cards(selection: Selection, cards: list[Card], key: str) -> None:
 def show_card(selection: Selection, card: Card) -> None:
     name = escape(card.display.label)
     if card.value is None:
-        st.metric(name, "Not available", help=f"{escape(card.reason)}", border=True)
+        st.metric(name, "Not available", help=escape(card.reason), border=True,
+                  height="stretch", delta_description="Hover over the icon to see why")  # fmt: skip
         return
     change = kpis.compare(card.value, card.before)
     delta, note = None, None
@@ -125,7 +126,7 @@ def show_card(selection: Selection, card: Card) -> None:
         delta_color="off" if is_flat else DELTA_COLORS[card.better],
         delta_arrow="off" if is_flat or delta is None else "auto",
         chart_data=list(card.series) or None, chart_type="area",
-        help=describe_card(selection, card, change), border=True,
+        help=describe_card(selection, card, change), border=True, height="stretch",
     )  # fmt: skip
 
 

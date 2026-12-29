@@ -90,6 +90,7 @@ def write_audit(action: str, detail: str = "") -> None:
 
 
 def show_sign_in(engine) -> None:
+    st.header("AI Business Intelligence Copilot")
     with st.form("sign_in"):
         st.subheader("Sign in")
         username = st.text_input("User name", autocomplete="username")

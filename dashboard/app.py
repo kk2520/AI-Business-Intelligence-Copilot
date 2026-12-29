@@ -18,12 +18,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from dashboard.auth_view import require_sign_in, show_settings  # noqa: E402
-from dashboard.business_view import (  # noqa: E402
-    show_finance_page,
-    show_overview_page,
-    show_products_page,
-    show_sales_page,
-)
 from dashboard.copilot_view import show_copilot  # noqa: E402
 from dashboard.customer_view import show_customers  # noqa: E402
 from dashboard.data_view import (  # noqa: E402
@@ -35,10 +29,14 @@ from dashboard.data_view import (  # noqa: E402
 from dashboard.database_view import show_database  # noqa: E402
 from dashboard.datasets import OpenData, open_dataset  # noqa: E402
 from dashboard.explore_view import show_explore  # noqa: E402
+from dashboard.finance_view import show_finance_page  # noqa: E402
 from dashboard.forecast_view import show_forecasting  # noqa: E402
 from dashboard.kpi_view import escape  # noqa: E402
 from dashboard.navigation import SECTIONS  # noqa: E402
+from dashboard.overview_view import show_overview_page  # noqa: E402
+from dashboard.products_view import show_products_page  # noqa: E402
 from dashboard.report_view import show_reports  # noqa: E402
+from dashboard.sales_view import show_sales_page  # noqa: E402
 from dashboard.sql_view import show_sql_copilot  # noqa: E402
 from dashboard.theme import apply_theme  # noqa: E402
 from src.data_loader import DataLoadError  # noqa: E402

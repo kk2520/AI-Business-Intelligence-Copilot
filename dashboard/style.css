@@ -39,12 +39,18 @@
   padding: 0.6rem 0.9rem 0.75rem;
 }
 .st-key-toolbar_row, .st-key-toolbar_main { gap: 0.6rem; }
+.st-key-path { gap: 0.35rem; }
 .st-key-chips button { min-height: 1.9rem; padding: 0.1rem 0.7rem; border-radius: 999px; }
 
 /* The small charts are always blue; green and red are reserved for the change. */
 [data-testid="stMetricChart"] svg { background: transparent !important; }
 [data-testid="stMetricChart"] .mark-area path { fill: rgba(29, 111, 216, 0.12) !important; }
 [data-testid="stMetricChart"] .mark-line path { stroke: #1d6fd8 !important; }
+
+/* The explanation of a card is shown completely, without scrolling. */
+[data-testid="stTooltipContent"] { max-height: none; }
+[data-testid="stTooltipContent"] thead { display: none; }
+[data-testid="stTooltipContent"] td { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
 
 /* Use the width of the screen, with less empty space above the page title. */
 [data-testid="stMainBlockContainer"] { padding: 3.75rem 2rem 3rem; }
@@ -54,7 +60,7 @@
   position: sticky;
   bottom: 0;
   z-index: 5;
-  padding: 0.75rem 1.25rem 1rem;
+  padding: 0.75rem 0 1rem;
   background: #0b1f3a;
   border-top: 1px solid #24406b;
 }

@@ -164,6 +164,45 @@ class ItemTests(unittest.TestCase):
         self.assertTrue(pd.isna(table["change_percent"].iloc[0]))
 
 
+class GroupTests(unittest.TestCase):
+    def test_share_and_change(self):
+        roles = ColumnRoles(amount=("Sales",), order="ID")
+        make = lambda rows: pd.DataFrame(rows, columns=["ID", "Sales", "Shop"])  # noqa: E731
+        df = make([("1", 60, "A"), ("2", 40, "B"), ("3", 50, "A"), ("4", 10, "C")])
+        data = kpis.prepare_data(df, roles)
+        table = business.compare_groups(data.head(2), df["Shop"], "revenue", data.tail(2))
+        self.assertEqual(table["category"].tolist(), ["A", "B"])
+        self.assertEqual(table["share"].tolist(), [0.6, 0.4])
+        self.assertEqual(table["previous"].tolist(), [50, 0])  # B had no sales before.
+        self.assertAlmostEqual(table["change_percent"][0], 20)
+        self.assertTrue(pd.isna(table["change_percent"][1]))
+        # Averages do not add up, so they have no share, and no rows is not zero.
+        table = business.compare_groups(data.head(2), df["Shop"], "average_order_value", data.tail(2))
+        self.assertTrue(table["share"].isna().all())
+        self.assertTrue(pd.isna(table.set_index("category")["previous"]["B"]))
+
+
+class ProfitStepTests(unittest.TestCase):
+    ROLES = ColumnRoles(amount=("Sales",), cost=("Cost",))
+
+    def steps(self, rows):
+        df = pd.DataFrame(rows, columns=["Sales", "Cost"])
+        found = business.explain_profit(kpis.prepare_data(df, self.ROLES), self.ROLES)
+        return [(step.name, step.value) for step in found]
+
+    def test_steps_add_up_when_some_costs_are_missing(self):
+        steps = self.steps([(100, 60), (50, None), (-20, -10)])
+        self.assertEqual(steps, [
+            ("Gross revenue", 150), ("Returns", -20), ("Net revenue", 130),
+            ("Revenue without a cost", -50), ("Cost", -50), ("Gross profit", 30),
+        ])  # fmt: skip
+
+    def test_without_costs_or_revenue(self):
+        self.assertEqual([n for n, _ in self.steps([(5.0, None)])],
+                         ["Gross revenue", "Returns", "Net revenue"])  # fmt: skip
+        self.assertEqual(self.steps([(None, 5.0)]), [])
+
+
 class DriverTests(unittest.TestCase):
     def test_effects_add_up_to_the_change(self):
         df = make_sales().iloc[:4]

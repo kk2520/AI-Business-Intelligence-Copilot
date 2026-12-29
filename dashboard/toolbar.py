@@ -116,21 +116,23 @@ def choose_period(df: pd.DataFrame, roles: ColumnRoles, mode: str) -> Period | s
     return Period(first, last, tuple(chosen), comparison)
 
 
-def zoom_to(start: date, end: date) -> None:
-    """Show only the dates that were clicked in a chart; the chip leads back."""
+def zoom_to(start: date, end: date, is_last_year: bool = False) -> None:
+    """Show only the dates that were clicked in a chart; the chip leads back.
+
+    Args:
+        is_last_year: True keeps comparing with the year before.
+    """
     state = st.session_state
-    period, dates = make_key("period"), make_key("dates")
+    keys = [make_key(name) for name in ("period", "dates", "comparison")]
     if "kpi_zoom" not in state:
-        state["kpi_zoom"] = (state.get(period), state.get(dates))
-    state[period], state[dates] = "custom", (start, end)
+        state["kpi_zoom"] = {key: state[key] for key in keys if key in state}
+    state[keys[0]], state[keys[1]] = "custom", (start, end)
+    if is_last_year:
+        state[keys[2]] = "last_year"
 
 
 def zoom_out() -> None:
-    state = st.session_state
-    preset, dates = state.pop("kpi_zoom")
-    state[make_key("period")] = preset
-    if dates is not None:
-        state[make_key("dates")] = dates
+    st.session_state.update(st.session_state.pop("kpi_zoom"))
 
 
 def get_zoom() -> tuple[date, date] | None:

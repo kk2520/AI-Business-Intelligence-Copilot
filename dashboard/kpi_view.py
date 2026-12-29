@@ -49,6 +49,7 @@ KPI_LABELS: dict[KpiKey, str] = {
 }
 GRAIN_LABELS = {
     "day": "Daily",
+    "week": "Weekly",
     "month": "Monthly",
     "quarter": "Quarterly",
     "year": "Yearly",
@@ -91,6 +92,7 @@ def reset_when_data_changed(data_version: tuple) -> None:
     if state.get("kpi_has_filters"):
         st.info("The data has changed, so the filters were reset.")
     state["kpi_data_version"] = data_version
+    state.pop("page_results", None)  # See selection.remember().
     reset_filters()
 
 
@@ -231,14 +233,14 @@ def show_trend(
     )
     chart.update_xaxes(
         hoverformat={
-            "day": "%d %b %Y", "month": "%b %Y", "quarter": "Q%q %Y", "year": "%Y"
+            "day": "%d %b %Y", "week": "%d %b %Y", "month": "%b %Y", "quarter": "Q%q %Y", "year": "%Y"
         }[grain]
     )
     if points <= 12:  # Few points: one label each, without invented dates between.
         chart.update_xaxes(
             tickvals=trend["period"],
             tickformat={
-                "day": "%d %b", "month": "%b %Y", "quarter": "Q%q %Y", "year": "%Y"
+                "day": "%d %b", "week": "%d %b", "month": "%b %Y", "quarter": "Q%q %Y", "year": "%Y"
             }[grain],
         )
     chart.update_yaxes(tickformat=axis_format(display), rangemode="tozero")
@@ -309,7 +311,8 @@ def show_breakdown(
 def format_value(value: float, display: Display) -> str:
     """Format a value, such as 'AED 1,234.50' or '12.5%'."""
     if display.is_percentage:
-        return f"{100 * value:,.2f}%"
+        # Adding zero turns -0.0 into 0.0.
+        return f"{round(100 * value, 2) + 0.0:,.2f}%"
     text = f"{abs(value):,.{display.decimals}f}"
     # Avoid "-0.00" for tiny rounding errors.
     sign = "-" if value < 0 and float(text.replace(",", "")) else ""

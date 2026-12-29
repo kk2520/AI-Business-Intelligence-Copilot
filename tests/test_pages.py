@@ -52,7 +52,9 @@ class PageTests(PageTestCase):
     def test_period_comparison_and_drivers(self):
         self.open("Sales")
         self.set("selectbox", "Period", "last_year")
-        self.assertEqual(self.widget("metric", "Net revenue").delta, "-300.00 (-75.0%)")
+        revenue = self.widget("metric", "Net revenue")
+        self.assertEqual(revenue.delta, "-75.0%")
+        self.assertIn("| Change | -300.00 (-75.0%) |", revenue.help)
         # 2025: 2 orders of 200. 2026: 1 order of 100 (200 - 100).
         self.assertIn("orders accounts for -200.00", self.text())
         self.assertIn("order value for -100.00", self.text())
@@ -74,7 +76,8 @@ class PageTests(PageTestCase):
         self.open("Products")
         self.assertEqual(self.cards()["Items with revenue"], "1")  # Lamp: 100 - 100.
         self.go_to("Overview")
-        self.assertIn("How it was calculated", self.text())
+        explanations = " ".join(m.proto.help for m in self.app.markdown)
+        self.assertIn("How it was calculated", explanations)
 
     def test_filters_are_shared_between_pages(self):
         self.open("Sales")

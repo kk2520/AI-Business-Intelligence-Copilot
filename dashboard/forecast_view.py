@@ -124,7 +124,9 @@ def show_forecast_cards(forecast: Forecast, display, ahead: int, step: str) -> N
     show_metrics(metrics)
 
 
-def show_forecast_chart(forecast: Forecast, display) -> None:
+def show_forecast_chart(
+    forecast: Forecast, display, key: str = "forecast_chart", height: int = 380
+) -> None:
     history, future = forecast.history, forecast.future
     value_format = kpi_view.value_format(display)
     # The estimate starts at the last actual value, so that the lines connect.
@@ -143,8 +145,8 @@ def show_forecast_chart(forecast: Forecast, display) -> None:
                       hovertemplate=f"%{{x|%d %b %Y}}<br>Estimate %{{y:{value_format}}}<extra></extra>")  # fmt: skip
     chart.update_yaxes(title=kpi_view.axis_title(display), tickformat=kpi_view.axis_format(display),
                        rangemode="tozero")  # fmt: skip
-    chart.update_layout(height=380, legend={"orientation": "h", "y": 1.1})
-    st.plotly_chart(style_chart(chart), width="stretch", key="forecast_chart")
+    chart.update_layout(legend={"orientation": "h", "y": -0.18, "yanchor": "top"})
+    st.plotly_chart(style_chart(chart, height), width="stretch", key=key)
 
 
 def show_accuracy(forecast: Forecast, display, ahead: int, step: str) -> None:

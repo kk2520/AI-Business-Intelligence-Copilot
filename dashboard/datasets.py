@@ -72,7 +72,7 @@ def use_sample_data() -> None:
 
 
 def close_dataset() -> None:
-    for key in ("upload", "stored_dataset", "open_file"):
+    for key in ("upload", "stored_dataset", "open_file", "prepared_data", "page_results"):
         st.session_state.pop(key, None)
     # A new key empties the upload field.
     st.session_state["uploader_number"] = st.session_state.get("uploader_number", 0) + 1

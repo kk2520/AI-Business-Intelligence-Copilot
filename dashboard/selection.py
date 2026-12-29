@@ -1,7 +1,9 @@
 """The selection that all analysis pages work with, and small shared pieces."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -11,6 +13,8 @@ from dashboard.kpi_view import Display, Period
 from dashboard.toolbar import show_toolbar
 from src import kpis
 from src.column_roles import ColumnRoles
+
+MAX_REMEMBERED = 8  # Selections per session
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,24 @@ class Selection:
         """Rows that match every filter except the dates, for customer history."""
         filters = kpis.Filters(values=self.filters.values)
         return self.data[kpis.get_filter_mask(self.source.data, filters)]
+
+    def without(self, column: str) -> "Selection":
+        """The same selection without the filter on one column.
+
+        A chart that was clicked keeps all its bars this way and only highlights the
+        chosen ones.
+        """
+        if not self.filters.values.get(column):
+            return self
+        values = {c: v for c, v in self.filters.values.items() if c != column}
+        filters = replace(self.filters, values=values)
+        df, date_column = self.source.data, self.roles.date
+        earlier = self.earlier
+        if self.earlier_dates:
+            before = kpis.Filters(*self.earlier_dates, values)
+            earlier = self.data[kpis.get_filter_mask(df, before, date_column)]
+        selected = self.data[kpis.get_filter_mask(df, filters, date_column)]
+        return replace(self, filters=filters, selected=selected, earlier=earlier)
 
     def describe(self) -> str:
         parts = [f"{len(self.selected):,} of {len(self.data):,} rows"]
@@ -143,6 +165,29 @@ def prepare(
     return saved[1]
 
 
+def remember(selection: Selection, name: str, calculate: Callable[[], Any]) -> Any:
+    """Return a result from this session, or calculate and keep it.
+
+    The key holds everything the result depends on, so a filter that was used before is
+    fast. Results belong to one session and are dropped when the data changes. They must
+    not be modified.
+    """
+    filters = selection.filters
+    chosen = tuple(sorted((c, v) for c, v in filters.values.items() if v))
+    key = (
+        selection.source.version, selection.roles, selection.currency, filters.start,
+        filters.end, chosen, selection.earlier_dates, selection.wants_comparison,
+    )  # fmt: skip
+    results = st.session_state.setdefault("page_results", {})
+    if key not in results:
+        if len(results) >= MAX_REMEMBERED:
+            results.pop(next(iter(results)))  # The oldest
+        results[key] = {}
+    if name not in results[key]:
+        results[key][name] = calculate()
+    return results[key][name]
+
+
 # --------------------------------------------------------------------------
 # Small pieces of interface used by several pages
 # --------------------------------------------------------------------------
@@ -203,17 +248,16 @@ def show_table(
     config = {}
     for column, name in names.items():
         if column in percentages:
-            config[name] = st.column_config.NumberColumn(format="percent")
+            config[name] = "percent"  # These two are formatted by style_numbers().
         elif column in table and pd.api.types.is_numeric_dtype(table[column]):
-            config[name] = None  # Formatted by style_numbers().
+            config[name] = "number"
         elif column in table and pd.api.types.is_datetime64_any_dtype(table[column]):
             config[name] = st.column_config.DateColumn(format="D MMM YYYY")
     if len(shown) > rows:
         st.caption(f"Showing {rows:,} of {len(shown):,} rows. The download has all of them.")
     st.dataframe(
-        style_numbers(shown.head(rows), [n for n, c in config.items() if c is None]),
-        width="stretch", hide_index=True,
-        column_config={name: c for name, c in config.items() if c is not None},
+        style_numbers(shown.head(rows), config), width="stretch", hide_index=True,
+        column_config={name: c for name, c in config.items() if not isinstance(c, str)},
     )  # fmt: skip
     st.download_button(
         "Download as CSV", to_csv_bytes(shown), file_name, "text/csv",
@@ -221,10 +265,14 @@ def show_table(
     )  # fmt: skip
 
 
-def style_numbers(table: pd.DataFrame, columns: list[str]):
-    """Show whole numbers as 1,234 and others as 1,234.50; sorting still works."""
-    formats = {}
-    for name in columns:
+def style_numbers(table: pd.DataFrame, config: dict):
+    """Show 1,234 or 1,234.50 or 12.3%, the same in a whole column; sorting still works."""
+    # Adding zero turns -0.0 into 0.0.
+    formats = {
+        name: lambda value: f"{round(value, 3) + 0.0:,.1%}"
+        for name, kind in config.items() if kind == "percent"
+    }  # fmt: skip
+    for name in [name for name, kind in config.items() if kind == "number"]:
         values = pd.to_numeric(table[name]).dropna()
         formats[name] = "{:,.0f}" if (values % 1 == 0).all() else "{:,.2f}"
     return table.style.format(formats, na_rep="")

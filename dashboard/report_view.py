@@ -125,8 +125,8 @@ def show_chart(chart: Chart, key: str) -> None:
                          labels={"label": "", "value": chart.unit},
                          color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         drawing.update_yaxes(type="category", autorange="reversed")
-    drawing.update_layout(margin_t=40, height=320, title=chart.title + unit)
-    st.plotly_chart(style_chart(drawing), width="stretch", key=key)
+    st.write(f"**{escape(chart.title + unit)}**")
+    st.plotly_chart(style_chart(drawing, 320), width="stretch", key=key)
 
 
 def show_report_table(table: Table) -> None:
