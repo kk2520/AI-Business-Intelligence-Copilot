@@ -7,6 +7,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from dashboard.auth_view import write_audit
 from dashboard.chart_style import CHART_COLOR
 from dashboard.copilot_view import choose_provider, count_usage
 from dashboard.kpi_view import escape
@@ -125,6 +126,7 @@ def ask(backend: Backend, table: str, place: str, source: Source | None) -> None
         with st.spinner("Running..."):
             result = backend.run(query, ROW_LIMIT, TIMEOUT)
         st.session_state["sql_result"] = (query.sql, result)
+        write_audit("SQL query run", f"on {', '.join(query.tables)}")
     if saved := st.session_state.get("sql_result"):
         ran, result = saved
         if ran != query.sql:

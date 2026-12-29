@@ -136,7 +136,7 @@ def _choose_type(series: pd.Series) -> tuple[str, object, str]:
         has_zone = isinstance(series.dtype, pd.DatetimeTZDtype)
         note = "Stored in UTC" if has_zone else ""
         return "Date and time", DateTime().with_variant(DATETIME(fsp=6), "mysql"), note
-    longest = int(series.dropna().map(lambda v: len(_to_text(v))).max() or 0) if series.notna().any() else 0
+    longest = int(series.dropna().map(lambda v: len(to_text(v))).max() or 0) if series.notna().any() else 0
     note = "" if isinstance(series.dtype, pd.StringDtype) else "Mixed values are stored as text"
     for length in _LENGTHS:
         # Some room is left for longer values later.
@@ -145,7 +145,7 @@ def _choose_type(series: pd.Series) -> tuple[str, object, str]:
     return "Long text", Text().with_variant(LONGTEXT(), "mysql"), note
 
 
-def _to_text(value: object) -> str:
+def to_text(value: object) -> str:
     # Excel stores a code such as 85123 as the number 85123.0.
     return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
@@ -322,7 +322,7 @@ def to_sql_values(series: pd.Series) -> list:
         return [v if np.isfinite(v) else None for v in series.tolist()]
     if types.is_numeric_dtype(series):  # Whole numbers and booleans
         return [None if v is pd.NA else v for v in series.tolist()]
-    return [None if pd.isna(v) else _to_text(v) for v in series.tolist()]
+    return [None if pd.isna(v) else to_text(v) for v in series.tolist()]
 
 
 def _swap_tables(engine: Engine, name: str, new: str) -> None:

@@ -6,6 +6,7 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard import kpi_view
+from dashboard.auth_view import write_audit
 from dashboard.chart_style import CHART_COLOR
 from dashboard.selection import Source, money, number, percent, prepare, show_table
 from src import ai_analyst, ai_claude, ai_offline
@@ -70,6 +71,7 @@ def show_copilot(source: Source) -> None:
 def count_usage(usage: ai_claude.Usage | None) -> None:
     """Add the cost of one question to the total of this session."""
     if usage:
+        write_audit("Claude used", f"{usage.requests} requests")
         state = st.session_state
         state["ai_requests"] = state.get("ai_requests", 0) + usage.requests
         state["ai_cost"] = state.get("ai_cost", 0.0) + (usage.cost or 0.0)

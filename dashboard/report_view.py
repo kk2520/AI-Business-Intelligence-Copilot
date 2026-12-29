@@ -6,6 +6,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from dashboard.auth_view import write_audit
 from dashboard.chart_style import CHART_COLOR, SECOND_COLOR
 from dashboard.kpi_view import escape
 from dashboard.selection import Source, choose_selection
@@ -46,6 +47,7 @@ def show_reports(source: Source) -> None:
                     get_input(selection), title.strip(), chosen, None, int(ahead), show_ids
                 )
                 files = (make_pdf(made), make_excel(made))
+            write_audit("report created", f"{len(chosen)} sections")
             st.session_state["report"] = (settings, made, files)
     saved = st.session_state.get("report")
     if saved is None:

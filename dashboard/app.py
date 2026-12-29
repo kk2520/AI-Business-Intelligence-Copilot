@@ -19,6 +19,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from dashboard.auth_view import (  # noqa: E402
+    require_sign_in,
+    show_settings,
+    write_audit,
+)
 from dashboard.chart_style import (  # noqa: E402
     CHART_COLOR,
     PERCENT_FORMAT,
@@ -59,6 +64,7 @@ ANALYSIS_PAGES = {
 OTHER_PAGES = {
     "SQL Copilot": show_sql_copilot,
     "Database": show_database,
+    "Settings": show_settings,
 }
 
 MAX_CATEGORIES_SHOWN = 10
@@ -140,7 +146,12 @@ def main() -> None:
         show_environment_help()
         return
 
-    page = st.sidebar.radio("Go to", [DATA_PAGE, *ANALYSIS_PAGES, *OTHER_PAGES], key="page")
+    if not require_sign_in():
+        return
+
+    pages = [DATA_PAGE, *ANALYSIS_PAGES, *OTHER_PAGES]
+    st.session_state["page_names"] = pages
+    page = st.sidebar.radio("Go to", pages, key="page")
     try:
         original = load_dataset_from_sidebar()
     except data_loader.DataLoadError as error:
@@ -315,6 +326,7 @@ def set_dataset(dataset_id: tuple, name: str) -> None:
     if st.session_state.get("dataset_id") != dataset_id:
         restore_original()
         st.session_state["dataset_id"] = dataset_id
+        write_audit("dataset in use", "upload" if dataset_id[0] != "stored" else "stored data")
     st.session_state["dataset_name"] = name
 
 

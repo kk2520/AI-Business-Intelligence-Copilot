@@ -7,12 +7,13 @@ from pathlib import Path
 from unittest import mock
 
 import pandas as pd
+import streamlit as st
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from streamlit.testing.v1 import AppTest
 
 from dashboard.selection import fit_on_card, money, to_csv_bytes
-from src import sample_data
+from src import accounts, sample_data
 from src.ai_claude import Usage
 from src.database import DatabaseError
 
@@ -349,6 +350,110 @@ class SqlCopilotTests(PageTestCase):
         self.widget("button", "Analyse this result as a dataset").click().run()
         self.check_no_crash()
         self.assertIn("Using: SQL result", self.text())
+
+
+class AccountPageTests(PageTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        url = f"sqlite:///{(Path(folder.name) / 'app.db').as_posix()}"
+        self.engine = accounts.create_app_engine(url)
+        self.addCleanup(self.engine.dispose)
+        for patcher in (
+            mock.patch.dict(accounts.SCRYPT, {"n": 16, "r": 1, "p": 1}),
+            mock.patch("src.accounts.is_enabled", return_value=True),
+            mock.patch("src.accounts.create_app_engine", return_value=self.engine),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        st.cache_resource.clear()
+        self.addCleanup(st.cache_resource.clear)
+        accounts.create_user(self.engine, "boss", self.PASSWORD, "admin")
+        accounts.create_user(self.engine, "ann", self.PASSWORD)
+        super().setUp()
+
+    PASSWORD = "correct horse battery"
+
+    def sign_in(self, name, password=PASSWORD):
+        self.widget("text_input", "User name").set_value(name)
+        self.widget("text_input", "Password").set_value(password)
+        self.widget("button", "Sign in").click().run()
+        self.check_no_crash()
+
+    def open_tab(self, name):
+        self.app.session_state["settings_tab"] = name
+        self.app.run()
+        self.check_no_crash()
+
+    def test_nothing_is_visible_before_signing_in(self):
+        self.assertFalse(self.app.file_uploader)
+        self.assertFalse(self.app.radio)
+        self.sign_in("ann", "wrong password")
+        self.assertIn("wrong", self.app.error[0].value)
+        self.assertFalse(self.app.radio)
+
+    def test_save_open_and_sign_out(self):
+        self.sign_in("ann")
+        self.open("Settings")
+        self.assertNotIn("Users", [t.label for t in self.app.tabs])
+        self.open_tab("My datasets")
+        self.widget("button", "Save").click().run()
+        self.check_no_crash()
+        self.widget("button", "Open").click().run()
+        self.check_no_crash()
+        self.assertIn("Using: sales.csv", self.text())
+        self.go_to("Database")
+        self.assertIn("Only administrators", self.text())
+        self.widget("button", "Sign out").click().run()
+        self.assertFalse(self.app.radio)
+        self.assertNotIn("stored_dataset", self.app.session_state)
+        # The next person in the same browser tab sees nothing of it.
+        self.sign_in("boss")
+        self.go_to("Settings")
+        self.open_tab("My datasets")
+        self.assertIn("no saved datasets", self.text())
+        self.open_tab("Audit log")
+        self.assertIn("dataset saved", self.app.dataframe[0].value["action"].tolist())
+
+    def test_deactivated_user_is_signed_out(self):
+        self.sign_in("ann")
+        boss = accounts.sign_in(self.engine, "boss", self.PASSWORD)
+        ann = self.app.session_state["user"]
+        accounts.set_access(self.engine, boss, ann.id, "user", False)
+        self.app.run()
+        self.check_no_crash()
+        self.assertFalse(self.app.radio)
+        self.assertIn("signed out", self.text())
+
+    def test_admin_adds_a_user_who_must_change_the_password(self):
+        self.sign_in("boss")
+        self.go_to("Settings")
+        self.open_tab("Users")
+        self.widget("text_input", "User name").set_value("zoe")
+        self.widget("text_input", "First password").set_value(self.PASSWORD)
+        self.widget("button", "Add user").click().run()
+        self.check_no_crash()
+        self.widget("button", "Sign out").click().run()
+        self.sign_in("zoe")
+        self.assertIn("Choose your own password", self.text())
+        self.assertFalse(self.app.radio)
+        new = "quite different words"
+        for label, value in [("Current password", self.PASSWORD), ("New password", new),
+                             ("Repeat the new password", new)]:  # fmt: skip
+            self.widget("text_input", label).set_value(value)
+        self.widget("button", "Change password").click().run()
+        self.check_no_crash()
+        self.assertTrue(self.app.radio)
+
+
+class SettingsTests(PageTestCase):
+    def test_status_shows_no_secrets(self):
+        with mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "sk-very-secret"}):
+            self.go_to("Settings")
+            self.check_no_crash()
+        self.assertIn("Key found", self.text())
+        self.assertNotIn("very-secret", self.text())
+        self.assertEqual([t.label for t in self.app.tabs], ["Status"])
 
 
 class CardTests(unittest.TestCase):

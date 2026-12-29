@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 
+from dashboard.auth_view import get_user, write_audit
 from dashboard.kpi_view import escape
 from dashboard.selection import Source, use_stored_dataset
 from src import column_roles, database, db_import
@@ -12,6 +13,11 @@ ROW_LIMITS = [10_000, 50_000, 100_000, 500_000, 1_000_000]
 
 
 def show_database(source: Source | None) -> None:
+    user = get_user()
+    if user is not None and not user.is_admin:
+        # On a shared server, connecting anywhere would let users reach internal systems.
+        st.info("Only administrators can connect to a database on this server.")
+        return
     settings: ConnectionSettings | None = st.session_state.get("db_settings")
     if settings is None:
         show_connection_form()
@@ -88,6 +94,7 @@ def show_connection_form() -> None:
     except DatabaseError as error:
         st.error(str(error))
         return
+    write_audit("database connected", settings.describe())
     st.session_state.update(db_settings=settings, db_engine=engine, db_version=version)
     st.rerun()
 
@@ -217,6 +224,7 @@ def run_import(source, settings, table, plans, indexes, replace) -> None:
     finally:
         engine.dispose()
         progress.empty()
+    write_audit("database import", f"{result.rows} rows to {result.table}")
     st.success(
         f"{result.rows:,} rows are stored in '{result.table}' ({result.seconds:.1f} seconds). "
         "The number of rows was checked in the database."
