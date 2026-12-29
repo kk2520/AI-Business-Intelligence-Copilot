@@ -32,13 +32,16 @@ from dashboard.explore_view import show_explore  # noqa: E402
 from dashboard.finance_view import show_finance_page  # noqa: E402
 from dashboard.forecast_view import show_forecasting  # noqa: E402
 from dashboard.kpi_view import escape  # noqa: E402
-from dashboard.navigation import SECTIONS  # noqa: E402
+from dashboard.navigation import get_sections  # noqa: E402
 from dashboard.overview_view import show_overview_page  # noqa: E402
 from dashboard.products_view import show_products_page  # noqa: E402
 from dashboard.report_view import show_reports  # noqa: E402
 from dashboard.sales_view import show_sales_page  # noqa: E402
+from dashboard.selection import use_stored_dataset  # noqa: E402
 from dashboard.sql_view import show_sql_copilot  # noqa: E402
 from dashboard.theme import apply_theme  # noqa: E402
+from src import sample_data  # noqa: E402
+from src.app_mode import is_public_demo  # noqa: E402
 from src.data_loader import DataLoadError  # noqa: E402
 
 ASSETS = Path(__file__).with_name("assets")
@@ -85,22 +88,27 @@ def main() -> None:
 
     is_allowed = require_sign_in()
     data, problem = None, ""
+    sections = get_sections()
     pages = {
         name: st.Page(
             lambda name=name: show_page(name, data, problem), title=name,
             icon=f":material/{icon}:", url_path=address, default=name == "Overview",
         )
-        for section in SECTIONS.values() for name, (icon, address) in section.items()
+        for section in sections.values() for name, (icon, address) in section.items()
     }  # fmt: skip
-    menu = {title: [pages[name] for name in section] for title, section in SECTIONS.items()}
+    menu = {title: [pages[name] for name in section] for title, section in sections.items()}
     # Without navigation, Streamlit would report the address of a page as unknown.
     page = st.navigation(menu, position="sidebar" if is_allowed else "hidden",
                          expanded=True)  # fmt: skip
     if not is_allowed:
         return
-    if wish := st.session_state.pop("go_to", None):
+    wish = st.session_state.pop("go_to", None)
+    if wish in pages:  # The public demo has fewer pages.
         st.switch_page(pages[wish])
 
+    if is_public_demo() and "demo_started" not in st.session_state:
+        st.session_state["demo_started"] = True
+        use_stored_dataset(sample_data.SAMPLE_NAME, sample_data.make_sample_data())
     try:
         data = open_dataset()
     except DataLoadError as error:
@@ -132,6 +140,8 @@ def show_page(name: str, data: OpenData | None, problem: str) -> None:
 def show_status(data: OpenData | None) -> None:
     """Show the open dataset at the bottom of the sidebar."""
     with st.sidebar.container(key="dataset_status"):
+        if is_public_demo():
+            st.caption("**Public demo.** Do not upload confidential data.")
         if data is None:
             st.caption("No dataset is open")
             return

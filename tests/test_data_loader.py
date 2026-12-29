@@ -149,5 +149,11 @@ class MySqlEngineTests(unittest.TestCase):
         self.assertNotIn("p@ss", str(engine.url))
 
 
+class LongHeaderTests(unittest.TestCase):
+    def test_an_extremely_long_header_is_explained(self):
+        with self.assertRaisesRegex(DataLoadError, "too long"):
+            load_file(b"a" * 200_000 + b"\n1\n", "x.csv")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/kk2520/AI-Business-Intelligence-Copilot/actions/workflows/tests.yml/badge.svg)](https://github.com/kk2520/AI-Business-Intelligence-Copilot/actions/workflows/tests.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-1d6fd8)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1d6fd8)](LICENSE)
 
 Upload a sales file and get KPIs, dashboards, forecasts, reports and answers in plain English.
 **Python and SQL calculate every number; AI only explains.**
@@ -112,13 +113,17 @@ pip install pytest                    # optional
 pytest
 ```
 
-373 tests cover the KPI formulas against hand-calculated values, the interface, the SQL safety
+391 tests cover the KPI formulas against hand-calculated values, the interface, the SQL safety
 check and the AI rules. They need no network, key or database. GitHub Actions runs them for
 every push and pull request to `main`. See [docs/TESTING.md](docs/TESTING.md).
 
 ## Deployment
 
-A `Dockerfile`, a template for Azure Container Apps and a
+**Public demo:** `demo/streamlit_app.py` starts a safe version for anonymous visitors, without
+databases, accounts and Claude, and with strict limits for files. It is made for Streamlit
+Community Cloud; see [docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md).
+
+**Private server:** A `Dockerfile`, a template for Azure Container Apps and a
 [step-by-step guide](docs/AZURE_DEPLOYMENT.md) are included. The image has not been built yet, so
 treat the first deployment as a test. With `APP_ENV=production` the app always asks for a sign-in.
 
@@ -166,3 +171,7 @@ together.
 4. Scheduled reports, column names in other languages, sign-in with Microsoft Entra ID
 
 More: [user guide](docs/USER_GUIDE.md), [build progress](docs/PROGRESS.md).
+
+## License
+
+[MIT](LICENSE)

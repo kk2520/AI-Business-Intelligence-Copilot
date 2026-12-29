@@ -139,6 +139,7 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | Forecast methods must beat a simple baseline in tests on the past | A complex method is not better by itself |
 | Own small PDF writer | No new package; `reportlab` would add other alphabets but needs approval |
 | Accounts are optional locally and forced by `APP_ENV=production` | One person needs no password; a server must never be open |
+| The public demo is its own mode, `APP_ENV=public-demo`, set by `demo/streamlit_app.py` | Nobody can forget the setting; the checks are in `src/`, not only in the menu |
 | scrypt from the standard library | A proven algorithm without another package |
 | Sessions live in server memory, without cookies | Nothing to steal; a reload signs out |
 | Only administrators connect to MySQL when accounts are on | Otherwise users could reach internal systems |
@@ -183,6 +184,7 @@ AI_Business_Intelligence_Copilot/
 ├── .streamlit/          Local server settings
 ├── data/                Local files; the contents are ignored by Git
 ├── dashboard/           One file for each page, plus shared helpers
+├── demo/                Start file and settings of the public demo
 ├── deploy/              Azure template
 ├── docs/                Guides, PROGRESS.md and images/ (screenshots of the sample data only)
 ├── src/                 Calculations; no Streamlit
@@ -203,6 +205,7 @@ that matter most:
 | `kpis.py`, `business.py`, `customers.py` | Add currencies together; repeat a formula that exists |
 | `ai_tools.py` | Return rows or real customer IDs |
 | `sql_guard.py` | Accept anything that is not on its lists |
+| anything that opens a connection, reads a secret or opens a file | Forget the public demo (`app_mode.is_public_demo()`) |
 | `accounts.py` | Query a dataset without the user's ID |
 | `dashboard/*` | Contain business calculations |
 | `dashboard/style.css` | Contain anything the theme in `.streamlit/config.toml` can do |
@@ -339,7 +342,9 @@ Milestone 11 is prepared but not deployed.** All of them are merged into the loc
 There is no GitHub remote.
 
 The redesign of the interface is merged into the local `main`. All seven phases are done
-(see `docs/PROGRESS.md`). 373 tests pass on Windows.
+(see `docs/PROGRESS.md`). 391 tests pass on Windows.
+
+The public demo mode (`docs/PUBLIC_DEMO.md`) is built and checked locally, but not deployed yet.
 
 Never tried for real, so do not claim that it works:
 
@@ -388,6 +393,7 @@ Known limitations:
 - A forecast needs six active periods; seasons need two to three years.
 - Reports in PDF show Western European letters only, and at most 15 rows of a table.
 - Mixed columns become text in MySQL and in saved datasets.
+- The public demo shares one server; many large files at once can slow it down or restart it.
 - Somebody who knows a user name can lock that account for 15 minutes on purpose.
 - Saved datasets are not encrypted by the app; whoever runs the server can read them.
 

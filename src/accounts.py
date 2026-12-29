@@ -24,6 +24,8 @@ from sqlalchemy import (
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from src.app_mode import is_public_demo
+
 ROOT = Path(__file__).resolve().parent.parent
 ROLES = ("user", "admin")
 MIN_PASSWORD, MAX_PASSWORD = 12, 128
@@ -116,6 +118,9 @@ def create_app_engine(url: str | None = None) -> Engine:
     Raises:
         AccountError: If it cannot be opened. Nobody may enter without it.
     """
+    if is_public_demo():
+        # Also reached when accounts are switched on by mistake: then nobody gets in.
+        raise AccountError("Accounts are not available in the public demo.")
     load_dotenv()
     url = url or os.getenv("APP_DATABASE_URL")
     if is_production():

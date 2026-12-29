@@ -182,6 +182,14 @@ class RunnerTests(unittest.TestCase):
 
 
 class LoadingTests(unittest.TestCase):
+    def test_huge_results_are_stopped(self):
+        backend = DatasetBackend(pd.DataFrame({"a": ["x" * 1000] * 100}))
+        query = check_sql("SELECT a FROM dataset", ["dataset"], "sqlite")
+        with mock.patch("src.sql_runner.MAX_RESULT_CHARACTERS", 50_000):
+            with self.assertRaisesRegex(DatabaseError, "too large"):
+                backend.run(query, 1000, 5)
+        self.assertEqual(len(backend.run(query, 1000, 5).data), 100)
+
     def test_values_arrive_unchanged(self):
         data = pd.DataFrame({
             "text": ["a", None, "Wärme", "a"],

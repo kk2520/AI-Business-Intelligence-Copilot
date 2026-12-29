@@ -14,6 +14,7 @@ from dashboard.kpi_view import escape
 from dashboard.selection import Source, show_table, use_stored_dataset
 from src import ai_claude, column_roles, database, kpis, sql_writer
 from src.ai_offline import NotUnderstood
+from src.app_mode import DEMO_SQL_SECONDS, is_public_demo
 from src.database import DatabaseError
 from src.sql_guard import SafeQuery, UnsafeSqlError, check_sql
 from src.sql_runner import Backend, DatasetBackend, MySqlBackend, QueryResult
@@ -26,11 +27,18 @@ DATABASE = "Connected MySQL database"
 MAX_BARS = 30
 
 
+def get_timeout() -> int:
+    return DEMO_SQL_SECONDS if is_public_demo() else TIMEOUT
+
+
 def show_sql_copilot(source: Source | None) -> None:
     places = [DATASET] if source is not None and len(source.data) else []
-    places += [DATABASE] if "db_engine" in st.session_state else []
+    places += [DATABASE] if "db_engine" in st.session_state and not is_public_demo() else []
     if not places:
-        st.info("Open a dataset, or connect to MySQL on the Database page, to use SQL Copilot.")
+        st.info(
+            "Open a dataset to use SQL Copilot." if is_public_demo()
+            else "Open a dataset, or connect to MySQL on the Database page, to use SQL Copilot."
+        )  # fmt: skip
         return
     st.caption("Ask a question, read the SQL, then run it. Nothing runs before you press **Run**. "
                "Queries use the complete data, not the filters of the analysis pages.")  # fmt: skip
@@ -138,12 +146,12 @@ def review(backend: Backend) -> SafeQuery | None:
         return None
     st.caption(
         f"Checked: one read-only query on {escape(', '.join(query.tables) or 'no table')}. "
-        f"It returns at most {ROW_LIMIT:,} rows and stops after {TIMEOUT} seconds."
+        f"It returns at most {ROW_LIMIT:,} rows and stops after {get_timeout()} seconds."
     )
     if st.button("Run", type="primary"):
         st.session_state.pop("sql_result", None)
         with st.spinner("Running..."):
-            result = backend.run(query, ROW_LIMIT, TIMEOUT)
+            result = backend.run(query, ROW_LIMIT, get_timeout())
         st.session_state["sql_result"] = (query.sql, result)
         write_audit("SQL query run", f"on {', '.join(query.tables)}")
     return query
@@ -204,7 +212,7 @@ def get_span(backend: Backend, table: str, column: str) -> tuple[date, date] | N
         f"SELECT MIN({name}) AS first, MAX({name}) AS last FROM {place}",
         list(backend.schema.tables), backend.dialect,
     )  # fmt: skip
-    first, last = backend.run(query, 1, TIMEOUT).data.iloc[0]
+    first, last = backend.run(query, 1, get_timeout()).data.iloc[0]
     return None if pd.isna(first) else (pd.Timestamp(first).date(), pd.Timestamp(last).date())
 
 

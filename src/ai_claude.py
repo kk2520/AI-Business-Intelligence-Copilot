@@ -12,6 +12,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from src.ai_tools import Dataset, ToolError, ToolResult, describe_filters, get_tool_definitions, run_tool
+from src.app_mode import is_public_demo
 
 DEFAULT_MODEL = "claude-opus-5-6"
 MAX_ROUNDS = 8  # Requests per question, so a question cannot run up a large bill.
@@ -94,7 +95,12 @@ class Usage:
 
 
 def is_configured() -> bool:
-    """Return True when credentials for the Claude API are set."""
+    """Return True when credentials for the Claude API are set.
+
+    Never in the public demo: strangers could spend the money of the owner.
+    """
+    if is_public_demo():
+        return False
     load_dotenv()
     if not os.getenv("ANTHROPIC_API_KEY", "x").strip():
         # An empty line in .env would hide other ways to sign in from the SDK.

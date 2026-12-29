@@ -20,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import DATETIME, LONGTEXT
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.app_mode import DATABASE_BLOCKED, is_public_demo
 from src.column_roles import ColumnRoles, is_whole_number_column
 from src.database import DatabaseError, explain_error, is_valid_name
 from src.transformer import has_id_name
@@ -222,6 +223,8 @@ def import_dataset(
         DatabaseError: If the name is taken or the import fails. A table that existed
             before is then unchanged.
     """
+    if is_public_demo():
+        raise DatabaseError(DATABASE_BLOCKED)
     if not is_valid_name(table_name) or table_name == LOG_TABLE:
         raise DatabaseError(
             "Use a table name of up to 50 letters, digits and underscores that does not "
