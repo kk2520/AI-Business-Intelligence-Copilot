@@ -26,6 +26,9 @@ Role = Literal[
     "category",
     "country",
     "product",
+    "cost",
+    "unit_cost",
+    "budget",
 ]
 Kind = Literal["date", "money", "number", "id", "text"]
 
@@ -47,6 +50,9 @@ class ColumnRoles:
     category: str | None = None
     country: str | None = None
     product: str | None = None
+    cost: tuple[str, ...] = ()
+    unit_cost: tuple[str, ...] = ()
+    budget: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,10 @@ _NOT_REVENUE = frozenset(
     "tax vat cost costs discount discounts profit margin shipping freight fee fees "
     "refund refunds budget target forecast average avg percent percentage pct rate "
     "ratio growth quantity qty units count number commission".split()
+)
+_NOT_COST = frozenset(
+    "budget target forecast average avg percent percentage pct rate ratio "
+    "variance".split()
 )
 _RULES: dict[Role, _Rule] = {
     "date": _Rule(
@@ -95,6 +105,23 @@ _RULES: dict[Role, _Rule] = {
     "category": _Rule("text", ("category", "department", "segment")),
     "country": _Rule("text", ("country", "market")),
     "product": _Rule("text", ("product", "item", "description")),
+    # A column called just "Cost" could be per unit or per line, so it is not listed:
+    # the user has to choose.
+    "cost": _Rule(
+        "money",
+        ("total cost", "cogs", "cost of goods sold", "cost of sales", "line cost",
+         "expense", "expenses"),
+        _NOT_COST,
+    ),
+    "unit_cost": _Rule(
+        "money", ("unit cost", "cost price", "cost per unit", "cost each"), _NOT_COST
+    ),
+    "budget": _Rule(
+        "money",
+        ("budget", "budget amount", "budgeted revenue", "revenue budget",
+         "sales budget", "revenue target", "sales target"),
+        frozenset({"cost", "costs", "expense", "expenses", "variance"}),
+    ),
 }  # fmt: skip
 ROLES: tuple[Role, ...] = tuple(_RULES)
 

@@ -72,7 +72,9 @@ class SuggestRolesTests(unittest.TestCase):
     def test_costs_and_rates_are_never_revenue(self):
         names = ["Total Cost", "Sales Tax", "Discount Amount", "Profit Total",
                  "Average Sales", "Sales %", "Target Revenue"]  # fmt: skip
-        self.assertEqual(suggest({name: [1.5] for name in names}), {})
+        # Costs have their own role; they are still never revenue or a price.
+        found = suggest({name: [1.5] for name in names})
+        self.assertEqual(found, {"cost": ("Total Cost",)})
 
     def test_price_is_a_unit_price_and_total_price_is_revenue(self):
         self.assertEqual(suggest({"Price": [1.5]}), {"unit_price": ("Price",)})

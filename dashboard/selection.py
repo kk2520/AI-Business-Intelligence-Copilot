@@ -1,0 +1,208 @@
+"""The filter bar shared by all analysis pages.
+
+It uses the same widgets and keys as the Dashboard tab, so a filter chosen on one
+page is still active on the next.
+"""
+
+from dataclasses import dataclass, replace
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+
+from dashboard import kpi_view
+from dashboard.kpi_view import Display, Period
+from src import kpis
+from src.column_roles import ColumnRoles
+
+
+@dataclass(frozen=True)
+class Source:
+    """The dataset that all pages use, after conversions and cleaning."""
+
+    name: str
+    data: pd.DataFrame
+    percentages: list[str]
+    version: tuple  # Changes with every new file, conversion or cleaning.
+    cleaning_report: list[str]
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The rows and columns chosen in the filter bar."""
+
+    source: Source
+    roles: ColumnRoles
+    currency: str | None
+    data: pd.DataFrame  # Prepared values of the complete dataset.
+    selected: pd.DataFrame  # The rows that match the filters.
+    earlier: pd.DataFrame | None  # The period to compare with.
+    earlier_dates: tuple[date, date] | None
+    period: Period | None
+    filters: kpis.Filters
+
+    @property
+    def dates(self) -> tuple[date, date] | None:
+        """The dates covered by the selection, within the dates of the data."""
+        if not self.period:
+            return None
+        first, last = self.period.first, self.period.last
+        if self.period.chosen:
+            first = max(first, self.period.chosen[0])
+            last = min(last, self.period.chosen[1])
+        return first, last
+
+    @property
+    def undated(self) -> pd.DataFrame:
+        """Rows that match every filter except the dates, for customer history."""
+        filters = kpis.Filters(values=self.filters.values)
+        return self.data[kpis.get_filter_mask(self.source.data, filters)]
+
+    def describe(self) -> str:
+        parts = [f"{len(self.selected):,} of {len(self.data):,} rows"]
+        if self.dates:
+            parts.append(kpi_view.format_range(*self.dates))
+        for column, chosen in self.filters.values.items():
+            if chosen:
+                parts.append(f"{column}: {', '.join(chosen)}")
+        return " | ".join(parts)
+
+
+def choose_selection(source: Source, comparison: bool = True) -> Selection | None:
+    """Show the filter bar and return the selection, or None if there is nothing."""
+    df = source.data
+    if df.empty:
+        st.warning("There are no rows left. Go back to the original data.")
+        return None
+    kpi_view.reset_when_data_changed(source.version)
+    roles = kpi_view.choose_roles(df, source.percentages)
+    with st.expander("Filters", expanded=True):
+        currency = kpi_view.choose_currency(df, roles)
+        period = kpi_view.choose_period(df, roles)
+        if period == "incomplete":
+            st.info("Choose an end date to continue.")
+            return None
+        values = kpi_view.choose_values(df, roles)
+        st.button("Reset filters", on_click=kpi_view.reset_filters)
+
+    start, end = period.chosen if period and period.chosen else (None, None)
+    st.session_state["kpi_has_filters"] = bool(start or any(values.values()))
+    is_filled = any("with Unknown" in change for change in source.cleaning_report)
+    data = prepare(source, roles, currency, ("Unknown",) if is_filled else ())
+    filters = kpis.Filters(start, end, values)
+    selected = data[kpis.get_filter_mask(df, filters, roles.date)]
+    if not len(selected):  # ".empty" is also true without usable columns.
+        st.warning("No rows match these filters. Change or reset them.")
+        return None
+    earlier, earlier_dates = (None, None)
+    if comparison:
+        earlier, earlier_dates = kpi_view.get_earlier(df, data, roles, period, values)
+    selection = Selection(
+        source, roles, currency, data, selected, earlier, earlier_dates, period, filters
+    )
+    st.caption(f"**Source:** {kpi_view.escape(source.name)} | "
+               f"{kpi_view.escape(selection.describe())}")
+    if kpis.has_repeated_totals(df, roles):
+        st.warning(
+            "Most orders show the same revenue on every line. The column may hold the "
+            "total of the whole order, which would count it several times."
+        )
+    return selection
+
+
+def prepare(
+    source: Source, roles: ColumnRoles, currency: str | None, ignored: tuple[str, ...]
+) -> pd.DataFrame:
+    """Prepare the data once per dataset; every page reuses the result."""
+    key = (source.version, roles, currency, ignored)
+    saved = st.session_state.get("prepared_data")
+    if saved is None or saved[0] != key:
+        data = kpis.prepare_data(source.data, roles, currency, ignored_ids=ignored)
+        saved = (key, data)
+        st.session_state["prepared_data"] = saved
+    return saved[1]
+
+
+# --------------------------------------------------------------------------
+# Small pieces of interface used by several pages
+# --------------------------------------------------------------------------
+
+
+def money(currency: str | None, label: str = "Revenue") -> Display:
+    return Display(label, currency, decimals=2)
+
+
+def number(label: str, decimals: int = 0) -> Display:
+    return Display(label, None, decimals)
+
+
+def percent(label: str) -> Display:
+    return Display(label, is_percentage=True)
+
+
+def show_metrics(
+    metrics: list[tuple[Display, float | None, float | None, str]], per_row: int = 4
+) -> None:
+    """Show cards from (display, value, earlier value, explanation)."""
+    for first in range(0, len(metrics), per_row):
+        row = st.columns(per_row)
+        for place, metric in zip(row, metrics[first : first + per_row]):
+            display, value, before, explanation = metric
+            shown, delta = "Not available", None
+            if value is not None:
+                shown = fit_on_card(value, display)
+                exact = kpi_view.format_value(value, display)
+                if shown != exact:
+                    explanation = f"Exact value: {exact}. {explanation}"
+                change = kpis.compare(value, before)
+                delta = kpi_view.format_change(change, display) if change else None
+            is_flat = delta == kpi_view.NO_CHANGE
+            place.metric(
+                kpi_view.escape(display.label), shown, delta=delta, border=True,
+                delta_color="off" if is_flat else "normal",
+                delta_arrow="off" if is_flat else "auto",
+                help=explanation or None,
+            )  # fmt: skip
+
+
+def fit_on_card(value: float, display: Display) -> str:
+    """Shorten amounts with a currency, which would not fit on a narrow card."""
+    if not display.currency or abs(value) < 10_000:
+        return kpi_view.shorten_value(value, display)
+    if abs(value) < 1_000_000:
+        return kpi_view.format_value(value, replace(display, decimals=0))
+    return kpi_view.format_value(value / 1_000_000, replace(display, decimals=2)) + "M"
+
+
+def show_table(
+    table: pd.DataFrame, names: dict[str, str], file_name: str,
+    percentages: tuple[str, ...] = (), rows: int = 100,
+) -> None:
+    """Show the first rows of a table and offer the complete table as a CSV file."""
+    shown = table[[c for c in names if c in table]].rename(columns=names)
+    config = {}
+    for column, name in names.items():
+        if column in percentages:
+            config[name] = st.column_config.NumberColumn(format="percent")
+        elif column in table and pd.api.types.is_numeric_dtype(table[column]):
+            config[name] = st.column_config.NumberColumn(format="localized")
+        elif column in table and pd.api.types.is_datetime64_any_dtype(table[column]):
+            config[name] = st.column_config.DateColumn(format="D MMM YYYY")
+    if len(shown) > rows:
+        st.caption(f"Showing {rows:,} of {len(shown):,} rows. The download has all of them.")
+    st.dataframe(shown.head(rows), width="stretch", hide_index=True, column_config=config)
+    st.download_button(
+        "Download as CSV", to_csv_bytes(shown), file_name, "text/csv",
+        key=f"download-{file_name}",
+    )  # fmt: skip
+
+
+def to_csv_bytes(table: pd.DataFrame) -> bytes:
+    """Return CSV bytes that Excel opens correctly and does not run as formulas."""
+    safe = table.copy()
+    for column in safe.columns[[not pd.api.types.is_numeric_dtype(t) for t in safe.dtypes]]:
+        # Excel would run a product called "=HYPERLINK(...)" as a formula.
+        safe[column] = safe[column].map(
+            lambda v: f"'{v}" if isinstance(v, str) and v[:1] in "=+-@\t\r" and v else v
+        )
+    return safe.to_csv(index=False).encode("utf-8-sig")

@@ -3,6 +3,10 @@
 import pandas as pd
 
 CHART_COLOR = "#257de0"
+# Checked together with CHART_COLOR for colour blindness on light and dark pages.
+SECOND_COLOR = "#eb6834"
+# One hue from light to dark, for heatmaps.
+BLUE_SCALE = [[0, "#cce3fd"], [0.5, "#338ced"], [1, "#0e3d7e"]]
 
 # Plotly number formats. "s" shortens 1500 to 1.5k, but it also turns 0.3 into
 # "300m" (milli), so values below 1 use plain decimals instead.

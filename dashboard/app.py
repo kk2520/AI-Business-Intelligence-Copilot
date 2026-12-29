@@ -24,13 +24,29 @@ from dashboard.chart_style import (  # noqa: E402
     PERCENT_FORMAT,
     get_label_formats,
 )
+from dashboard.business_view import show_business  # noqa: E402
+from dashboard.customer_view import show_customers  # noqa: E402
 from dashboard.kpi_view import show_dashboard  # noqa: E402
-from src import analytics, column_roles, data_loader, transformer  # noqa: E402
+from dashboard.selection import Source  # noqa: E402
+from src import (  # noqa: E402
+    analytics,
+    column_roles,
+    data_loader,
+    sample_data,
+    transformer,
+)
 from src.data_cleaner import (  # noqa: E402
     CleaningOptions,
     clean_data,
     standardize_names,
 )
+
+DATA_PAGE = "Data and dashboard"
+# Pages that analyse the current dataset.
+ANALYSIS_PAGES = {
+    "Business analytics": show_business,
+    "Customer analytics": show_customers,
+}
 
 MAX_CATEGORIES_SHOWN = 10
 # The oldest version with the options this app uses; see requirements.txt.
@@ -111,6 +127,7 @@ def main() -> None:
         show_environment_help()
         return
 
+    page = st.sidebar.radio("Go to", [DATA_PAGE, *ANALYSIS_PAGES], key="page")
     try:
         original = load_dataset_from_sidebar()
     except data_loader.DataLoadError as error:
@@ -118,7 +135,7 @@ def main() -> None:
         return
 
     if original is None:
-        st.info("Upload a CSV or Excel file in the sidebar to get started.")
+        show_welcome()
         return
 
     result = st.session_state.get("transform_result")
@@ -128,8 +145,19 @@ def main() -> None:
     df = converted if cleaned is None else cleaned
 
     show_dataset_status(is_converted=result is not None, is_cleaned=cleaned is not None)
-    show_overview(df)
     percentages = get_percentage_columns(converted)
+    if page != DATA_PAGE:
+        st.header(page)
+        source = Source(
+            st.session_state["dataset_name"],
+            df,
+            percentages,
+            get_data_version(),
+            st.session_state.get("cleaning_report", []),
+        )
+        ANALYSIS_PAGES[page](source)
+        return
+    show_overview(df)
 
     preview, quality, conversion, cleaning, analysis, dashboard = st.tabs(
         [
@@ -163,6 +191,31 @@ def main() -> None:
                 data_version=get_data_version(),
                 cleaning_report=st.session_state.get("cleaning_report", []),
             )
+
+
+def show_welcome() -> None:
+    """Explain the app while there is no dataset."""
+    st.info("Upload a CSV or Excel file in the sidebar to get started.")
+    st.write("No file at hand? The sample is an invented shop with two years of sales.")
+    st.button("Try the sample data", type="primary", on_click=use_sample_data)
+    steps = {
+        "1. Check": "See missing values, duplicates and types that need attention.",
+        "2. Prepare": "Convert and clean on a copy. Your file never changes.",
+        "3. Understand": "Explore KPIs, products, customers and findings.",
+    }
+    for place, (title, text) in zip(st.columns(3), steps.items()):
+        with place.container(border=True):
+            st.markdown(f"**{title}**")
+            st.write(text)
+
+
+def use_sample_data() -> None:
+    use_stored_dataset("sample", sample_data.SAMPLE_NAME, sample_data.make_sample_data())
+
+
+def use_stored_dataset(dataset_id: str, name: str, data: pd.DataFrame) -> None:
+    """Analyse data that does not come from the file uploader."""
+    st.session_state["stored_dataset"] = (dataset_id, name, data)
 
 
 def is_streamlit_supported(version: str) -> bool:
@@ -205,8 +258,7 @@ def load_dataset_from_sidebar() -> pd.DataFrame | None:
         uploaded = st.file_uploader("CSV or Excel file", type=["csv", "xlsx", "xlsm"])
         st.caption("Files are processed in memory and are not saved to disk.")
         if uploaded is None:
-            restore_original()
-            return None
+            return load_stored_dataset()
 
         content = uploaded.getvalue()
         sheet_name = None
@@ -214,12 +266,30 @@ def load_dataset_from_sidebar() -> pd.DataFrame | None:
             sheet_name = st.selectbox("Sheet", list_excel_sheets(content))
 
     # A different file or sheet makes earlier changes out of date.
-    dataset_id = (uploaded.file_id, sheet_name)
+    name = f"{uploaded.name}, sheet {sheet_name}" if sheet_name else uploaded.name
+    set_dataset((uploaded.file_id, sheet_name), name)
+    return load_file(content, uploaded.name, sheet_name)
+
+
+def load_stored_dataset() -> pd.DataFrame | None:
+    """Return the sample or a database table, if the user opened one."""
+    stored = st.session_state.get("stored_dataset")
+    if stored is None:
+        restore_original()
+        return None
+    dataset_id, name, data = stored
+    st.caption(f"Using: {name}")
+    st.button("Close this dataset", on_click=st.session_state.pop, args=("stored_dataset",))
+    set_dataset(("stored", dataset_id), name)
+    return data
+
+
+def set_dataset(dataset_id: tuple, name: str) -> None:
+    """Remember which dataset is open; another one discards earlier changes."""
     if st.session_state.get("dataset_id") != dataset_id:
         restore_original()
         st.session_state["dataset_id"] = dataset_id
-
-    return load_file(content, uploaded.name, sheet_name)
+    st.session_state["dataset_name"] = name
 
 
 def get_percentage_columns(converted: pd.DataFrame) -> list[str]:
