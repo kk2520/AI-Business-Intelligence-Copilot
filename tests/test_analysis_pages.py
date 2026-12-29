@@ -61,6 +61,22 @@ class AnalysisPageTests(UiTestCase):
     def table(self, column):
         return next(d.value for d in self.app.dataframe if column in d.value)
 
+    def test_long_lists_show_the_strongest_and_the_chosen_groups(self):
+        # C01 sells 1, C02 sells 2 and so on.
+        rows = "".join(f"\n{number},C{number:02},Lamp" for number in range(1, 13))
+        self.upload(f"Sales,Country,Product{rows}".encode(), "countries.csv")
+        self.go_to("Sales")
+        strongest = [(f"C{number:02}", number) for number in range(12, 0, -1)]
+        self.assertEqual(list(self.bars("sales-bars").items()), strongest[:10])
+        self.assertIn("Showing the top 10 of 12.", self.text())
+        self.go_to("Products")
+        # This smaller chart has room for 8 bars.
+        self.assertEqual(list(self.bars("product_split").items()), strongest[:8])
+        self.set("multiselect", "Country", ["C01"])
+        self.assertEqual(
+            list(self.bars("product_split").items()), [*strongest[:8], ("C01", 1)]
+        )
+
     def test_starts_with_the_last_12_months_and_the_year_before(self):
         self.go_to("Overview")
         self.assertEqual(self.widget("selectbox", "Period").value, "last_12_months")

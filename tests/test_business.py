@@ -182,6 +182,20 @@ class GroupTests(unittest.TestCase):
         self.assertTrue(pd.isna(table.set_index("category")["previous"]["B"]))
 
 
+    def test_order_blank_names_and_blank_amounts(self):
+        df = pd.DataFrame({"Shop": ["B", "A", None, " ", "C", "D"],
+                           "Sales": [30.0, 30.0, 15.0, 10.0, None, 15.0]})  # fmt: skip
+        original = df.copy()
+        data = kpis.prepare_data(df, ColumnRoles(amount=("Sales",)))
+        table = business.compare_groups(data, df["Shop"], "revenue")
+        # Equal values are sorted by name. C has no amount, which is not the same as zero.
+        self.assertEqual(table["category"].tolist(), ["A", "B", "(missing)", "D"])
+        self.assertEqual(table["value"].tolist(), [30, 30, 25, 15])
+        self.assertEqual(table["share"].tolist(), [0.3, 0.3, 0.25, 0.15])
+        self.assertTrue(table["previous"].isna().all())  # Nothing to compare with
+        pd.testing.assert_frame_equal(df, original)
+
+
 class ProfitStepTests(unittest.TestCase):
     ROLES = ColumnRoles(amount=("Sales",), cost=("Cost",))
 

@@ -33,6 +33,10 @@ python -m streamlit run dashboard/app.py --server.address localhost
 Then open http://localhost:8501 and press **Try the sample data**. `python -m` makes sure
 that Streamlit runs from the activated environment.
 
+**After every update of the code** (merge, pull or change of branch), stop the app with
+`Ctrl+C` and start it again. Reloading the browser is not enough: the running program can keep
+old modules, which leads to errors such as `module 'src.business' has no attribute ...`.
+
 Nothing else is needed. Optional settings go into `.env` (copy `.env.example`):
 
 | Optional part | Guide |

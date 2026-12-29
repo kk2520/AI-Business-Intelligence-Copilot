@@ -220,6 +220,8 @@ needed.
   stops cleaning from filling them with a median or dropping their rows.
 - Plotly's `s` number format shows 0.3 as `300m`. Use the format constants in
   `chart_style.py` for chart labels.
+- Restart Streamlit after a merge or a change of branch. A running server can mix new pages with
+  old modules from `src/`, which looks like a missing function.
 - Never use `pd.to_datetime` without a format: it reads `03/04/2026` as 4 March.
 - Excel cells are read with `dtype=object`, and the loader then infers the types.
 - Elements that appear only sometimes above `st.tabs` must sit in an
@@ -336,8 +338,8 @@ python -m unittest discover tests     # the same tests, slower
 Milestone 11 is prepared but not deployed.** All of them are merged into the local `main`.
 There is no GitHub remote.
 
-A redesign of the interface is on `feature/ui-redesign`, not merged. All seven phases are done
-(see `docs/PROGRESS.md`). 371 tests pass on Windows.
+The redesign of the interface is merged into the local `main`. All seven phases are done
+(see `docs/PROGRESS.md`). 373 tests pass on Windows.
 
 Never tried for real, so do not claim that it works:
 
@@ -408,5 +410,5 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | **Partial.** Accounts and proven isolation are done; workspaces and a complete export of a user's data are open |
 | 11 | Azure deployment | **Prepared.** Open: automated deployment, a real deployment, monitoring, a restore test |
 
-**Next, with the owner's approval:** merging the redesign, one paid Claude test with invented
+**Next, with the owner's approval:** one paid Claude test with invented
 data, then a first test deployment.

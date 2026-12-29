@@ -7,7 +7,7 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 1-3 Foundation, transformation, KPI dashboard | Done, merged into `main` |
 | 4-11 Analytics, Copilots, database, forecasts, reports, accounts, Azure preparation | Done, merged into `main`. Never tried with a real API key; no image built, nothing deployed |
 
-## Redesign of the interface (branch `feature/ui-redesign`, not merged)
+## Redesign of the interface (merged into the local `main`)
 
 | Phase | Status |
 |---|---|
@@ -19,5 +19,5 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 6 Upload, Data Quality, Cleaning, Database, Settings, sign-in | Done |
 | 7 Small screens, accessibility, speed | Done |
 
-Open, because it needs the owner: merge into `main`, push, a paid Claude API
+Open, because it needs the owner: push, a paid Claude API
 test, a first Azure deployment, and the decisions in section 4 of `CLAUDE.md`.
