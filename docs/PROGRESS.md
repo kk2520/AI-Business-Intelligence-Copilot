@@ -7,3 +7,4 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 1-3 Foundation, transformation, KPI dashboard | Done, merged into `main` |
 | Real-data fixes | Done, committed on `fix/real-data-analytics`, not merged |
 | 4 Business analytics | Done on `feature/business-analytics` |
+| 5 AI Copilot | Done on `feature/ai-copilot`; never tried with a real API key |

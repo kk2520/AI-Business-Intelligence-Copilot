@@ -3,12 +3,14 @@
 import logging
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from dashboard.selection import fit_on_card, money, to_csv_bytes
 from src import sample_data
+from src.ai_claude import Usage
 
 APP = Path(__file__).resolve().parent.parent / "dashboard" / "app.py"
 
@@ -22,7 +24,7 @@ R1,2026-12-31,Y,-1,-100,-60,Lamp,Oman
 """
 
 
-class PageTests(unittest.TestCase):
+class PageTestCase(unittest.TestCase):
     def setUp(self):
         logging.disable(logging.WARNING)
         self.addCleanup(logging.disable, logging.NOTSET)
@@ -59,6 +61,8 @@ class PageTests(unittest.TestCase):
         parts = [*self.app.caption, *self.app.info, *self.app.warning, *self.app.markdown]
         return "\n".join(part.value for part in parts)
 
+
+class PageTests(PageTestCase):
     def test_sales(self):
         self.open("Business analytics")
         cards = self.cards()
@@ -138,6 +142,61 @@ class PageTests(unittest.TestCase):
         self.widget("button", "Close this dataset").click().run()
         self.check_no_crash()
         self.assertIn("Upload a CSV", self.text())
+
+
+class CopilotTests(PageTestCase):
+    """Runs without a key, whatever this computer has configured."""
+
+    def setUp(self):
+        patcher = mock.patch("src.ai_analyst.is_ai_configured", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def ask(self, question):
+        self.app.chat_input[0].set_value(question).run()
+        self.check_no_crash()
+
+    def test_offline_question_and_new_data(self):
+        self.open("AI Copilot")
+        self.assertIn("Offline mode", self.text())
+        self.ask("What is our total revenue?")
+        self.assertIn("**Net revenue** is **500.00**", self.text())
+        self.assertIn("Answered by: Offline rules", self.text())
+        self.ask("How is the weather?")
+        self.assertIn("will not guess", self.text())
+        self.go_to("Data and dashboard")
+        self.open("Data and dashboard", SALES.replace(b"300", b"400"))
+        self.go_to("AI Copilot")
+        self.assertNotIn("500.00", self.text())  # Old answers are gone.
+
+    def test_example_buttons(self):
+        self.widget("button", "Try the sample data").click().run()
+        self.go_to("AI Copilot")
+        self.widget("button", "Which products generated the most revenue?").click().run()
+        self.check_no_crash()
+        self.assertIn("Backpack", self.text())
+
+    def test_claude_is_only_used_after_the_user_agrees(self):
+        with (
+            mock.patch("src.ai_analyst.is_ai_configured", return_value=True),
+            mock.patch("src.ai_claude.create_client") as create,
+        ):
+            self.open("AI Copilot")
+            self.ask("total revenue")
+            create.assert_not_called()
+            self.assertIn("Nothing leaves this computer", self.text())
+            with mock.patch("src.ai_claude.answer_with_claude") as answer:
+                usage = Usage("claude-opus-5-6", 2, 1_000_000)
+                answer.return_value = ("Revenue is 777,777.", [], usage)
+                self.widget("toggle", "Use Claude for answers").set_value(True).run()
+                self.assertIn("are sent to Anthropic", self.text())
+                self.ask("total revenue")
+                self.assertIn("do not rely on them: 777,777", self.text())
+                # That question cost $4, which is over the limit of $1.
+                self.assertIn("session limit is reached", self.text())
+                self.ask("total revenue again")
+                self.assertEqual(answer.call_count, 1)
 
 
 class CardTests(unittest.TestCase):

@@ -25,6 +25,7 @@ from dashboard.chart_style import (  # noqa: E402
     get_label_formats,
 )
 from dashboard.business_view import show_business  # noqa: E402
+from dashboard.copilot_view import show_copilot  # noqa: E402
 from dashboard.customer_view import show_customers  # noqa: E402
 from dashboard.kpi_view import show_dashboard  # noqa: E402
 from dashboard.selection import Source  # noqa: E402
@@ -46,6 +47,7 @@ DATA_PAGE = "Data and dashboard"
 ANALYSIS_PAGES = {
     "Business analytics": show_business,
     "Customer analytics": show_customers,
+    "AI Copilot": show_copilot,
 }
 
 MAX_CATEGORIES_SHOWN = 10
