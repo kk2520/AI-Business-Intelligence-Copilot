@@ -8,6 +8,7 @@ python -m unittest tests.test_report  # one file
 ```
 
 The tests need no network, API key or MySQL server, and only use invented data.
+GitHub Actions runs them with `pytest` for every push and pull request to `main`.
 `run_tests.py` also fails when it ran fewer tests than it found.
 
 | File | Covers |

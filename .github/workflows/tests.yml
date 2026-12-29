@@ -1,8 +1,10 @@
-# Runs the tests on GitHub. It does not deploy anything and needs no secrets.
+# Runs the tests on GitHub. It does not deploy or merge anything and needs no secrets.
 name: Tests
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -15,5 +17,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python tools/run_tests.py
+      - name: Install dependencies
+        run: pip install -r requirements.txt "pytest>=9,<10"
+      - name: Run pytest
+        shell: bash # Stops with an error when pytest fails, although "tee" succeeds.
+        run: pytest -v --tb=short --durations=10 | tee results.txt
+      - name: Show the result on the summary page
+        if: always()
+        run: tail -n 1 results.txt >> "$GITHUB_STEP_SUMMARY"

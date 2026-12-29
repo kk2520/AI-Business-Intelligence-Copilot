@@ -107,7 +107,7 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | Tests | `unittest` (standard library) |
 
 `anthropic` is only used when the user switches Claude on. `pyarrow` stores saved datasets.
-`pytest` and `reportlab` are not installed.
+`pytest` only runs on GitHub (`pytest.ini`); it and `reportlab` are not installed here.
 
 ### Decisions made
 
@@ -184,7 +184,7 @@ AI_Business_Intelligence_Copilot/
 ├── data/                Local files; the contents are ignored by Git
 ├── dashboard/           One file for each page, plus shared helpers
 ├── deploy/              Azure template
-├── docs/                Guides and PROGRESS.md
+├── docs/                Guides, PROGRESS.md and images/ (screenshots of the sample data only)
 ├── src/                 Calculations; no Streamlit
 ├── tests/
 ├── tools/               run_tests.py, create_admin.py
