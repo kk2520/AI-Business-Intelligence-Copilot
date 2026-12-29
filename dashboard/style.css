@@ -24,6 +24,13 @@
 /* Tables and downloads sit on white as well. */
 [data-testid="stDataFrame"] { background: #ffffff; border-radius: 10px; }
 
+/* Forms are cards; inside a card they need no second border. */
+[data-testid="stForm"] { background: #ffffff; }
+[class*="st-key-card_"] [data-testid="stForm"] { border: 0; padding: 0; }
+
+/* The sign-in form is a narrow box in the middle. */
+.st-key-sign_in_box { max-width: 26rem; margin: 6vh auto 0; }
+
 /* The filter toolbar stays below the header while the page scrolls. The rule belongs on
    the outer element, because a sticky element cannot leave its parent. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-toolbar) {

@@ -60,9 +60,9 @@ def show_welcome() -> None:
     """Explain the app while there is no dataset."""
     st.info("Upload a CSV or Excel file to get started.")
     left, right = st.columns([3, 2])
-    with left.container(key="card_upload"):
+    with left.container(key="card_upload", height="stretch"):
         show_uploader()
-    with right.container(key="card_sample"):
+    with right.container(key="card_sample", height="stretch"):
         st.write("**No file at hand?**")
         st.write("The sample is an invented shop with two years of sales.")
         st.button("Try the sample data", type="primary", on_click=use_sample_data)
@@ -72,7 +72,7 @@ def show_welcome() -> None:
         "3. Understand": "Explore KPIs, products, customers and findings.",
     }
     for number, (place, (title, text)) in enumerate(zip(st.columns(3), steps.items())):
-        with place.container(key=f"card_step_{number}"):
+        with place.container(key=f"card_step_{number}", height="stretch"):
             st.markdown(f"**{title}**")
             st.write(text)
 
@@ -83,16 +83,32 @@ def show_upload(data: OpenData | None) -> None:
         show_welcome()
         return
     source = data.source
-    text, close = st.columns([4, 1], vertical_alignment="center")
-    text.write(f"Using: **{escape(source.name)}**")
-    close.button("Close this dataset", on_click=close_dataset, width="stretch")
     show_dataset_status()
+    with st.container(key="card_open_dataset"):
+        text, close = st.columns([4, 1], vertical_alignment="center")
+        text.write(f"Using: **{escape(source.name)}**")
+        close.button("Close this dataset", on_click=close_dataset, width="stretch")
+        choose_sheet()
+    show_overview(source.data)
+    show_next_steps()
+    with st.container(key="card_first_rows"):
+        st.subheader("First rows")
+        show_preview(source.data, source.percentages)
+    with st.expander("Open another file"):
+        show_uploader()
+        st.button("Try the sample data", on_click=use_sample_data)
+
+
+def choose_sheet() -> None:
+    """Let the user switch the sheet of an uploaded Excel file."""
     if "upload" in st.session_state and "stored_dataset" not in st.session_state:
         file_id, name, content = st.session_state["upload"]
         if data_loader.is_excel_file(name):
             st.selectbox("Sheet", list_excel_sheets(content), key=get_sheet_key(file_id),
                          persist_state="session")  # fmt: skip
-    show_overview(source.data)
+
+
+def show_next_steps() -> None:
     check, prepare, explore = st.columns(3)
     if check.button("Check data quality", icon=":material/fact_check:", width="stretch"):
         go_to("Data Quality")
@@ -101,18 +117,13 @@ def show_upload(data: OpenData | None) -> None:
     if explore.button("Open the overview", icon=":material/space_dashboard:", type="primary",
                       width="stretch"):  # fmt: skip
         go_to("Overview")
-    st.subheader("First rows")
-    show_preview(source.data, source.percentages)
-    with st.expander("Open another file"):
-        show_uploader()
-        st.button("Try the sample data", on_click=use_sample_data)
 
 
 def show_quality(data: OpenData) -> None:
     show_dataset_status()
     show_overview(data.source.data)
-    show_data_quality(data.source.data)
     show_quality_report(data.source.data)
+    show_data_quality(data.source.data)
 
 
 def show_preparation(data: OpenData) -> None:
@@ -148,7 +159,7 @@ def show_dataset_status() -> None:
 
 def show_overview(df: pd.DataFrame) -> None:
     overview = analytics.get_overview(df)
-    rows, columns, missing, duplicates = st.columns(4)
+    rows, columns, missing, duplicates = st.container(key="cards_dataset").columns(4)
     rows.metric("Rows", f"{overview.rows:,}", border=True)
     columns.metric("Columns", f"{overview.columns:,}", border=True)
     missing.metric(
@@ -189,21 +200,26 @@ def percent_config(columns: list[str]) -> dict:
 
 
 def show_data_quality(df: pd.DataFrame) -> None:
-    st.subheader("Columns")
-    st.dataframe(
-        analytics.get_column_profile(df),
-        width="stretch",
-        hide_index=True,
-        column_config={"Missing %": st.column_config.NumberColumn(format="%.1f%%")},
-    )
-
-    st.subheader("Duplicate rows")
-    duplicates = df[df.duplicated(keep=False)]
-    if duplicates.empty:
-        st.write("No duplicate rows found.")
-    else:
-        st.caption("Every copy is listed, including the first. Showing up to 100 rows.")
-        st.dataframe(duplicates.head(100), width="stretch")
+    with st.container(key="card_columns"):
+        st.subheader("Columns")
+        st.dataframe(
+            analytics.get_column_profile(df),
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "Missing %": st.column_config.ProgressColumn(
+                    format="%.1f%%", min_value=0, max_value=100
+                )
+            },
+        )
+    with st.container(key="card_duplicates"):
+        st.subheader("Duplicate rows")
+        duplicates = df[df.duplicated(keep=False)]
+        if duplicates.empty:
+            st.write("No duplicate rows found.")
+        else:
+            st.caption("Every copy is listed, including the first. Showing up to 100 rows.")
+            st.dataframe(duplicates.head(100), width="stretch")
 
 
 def show_quality_report(df: pd.DataFrame) -> None:
@@ -218,21 +234,25 @@ def show_quality_report(df: pd.DataFrame) -> None:
             )
             st.session_state["quality_report"] = (version, issues, make_excel(made))
     _, issues, excel = st.session_state["quality_report"]
-    st.subheader("Problems to look at")
-    if issues.empty:
-        st.write("No problems found.")
-    else:
-        st.dataframe(issues, width="stretch", hide_index=True)
-        st.caption("These are hints. Nothing is changed until you do it yourself.")
-    st.subheader("Changes since the upload")
-    for number, change in enumerate(describe_changes(), 1):
-        st.text(f"{number}. {change}")  # st.text: column names may contain Markdown.
-    if not describe_changes():
-        st.write("None. This is the data as it was loaded.")
-    st.download_button(
-        "Download quality report", excel, "data_quality_report.xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )  # fmt: skip
+    with st.container(key="card_issues"):
+        st.subheader("Problems to look at")
+        if issues.empty:
+            st.write("No problems found.")
+        else:
+            st.dataframe(issues, width="stretch", hide_index=True)
+            st.caption("These are hints. Nothing is changed until you do it yourself.")
+            if st.button("Go to Cleaning", icon=":material/cleaning_services:"):
+                go_to("Cleaning")
+    with st.container(key="card_changes"):
+        st.subheader("Changes since the upload")
+        for number, change in enumerate(describe_changes(), 1):
+            st.text(f"{number}. {change}")  # st.text: column names may contain Markdown.
+        if not describe_changes():
+            st.write("None. This is the data as it was loaded.")
+        st.download_button(
+            "Download quality report", excel, "data_quality_report.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )  # fmt: skip
 
 
 # --------------------------------------------------------------------------
@@ -248,7 +268,18 @@ def show_conversions(original: pd.DataFrame) -> None:
     )
     detections = {d.column: d for d in detect_column_types(original)}
 
-    st.subheader("Detected types")
+    with st.container(key="card_detected"):
+        st.subheader("Detected types")
+        show_detected_types(detections)
+    with st.container(key="card_convert"):
+        st.subheader("Convert a column")
+        show_conversion_form(original, detections)
+    # Always present, so that applying a conversion does not move other elements.
+    with st.container(key="applied_conversions"):
+        show_applied_conversions(original)
+
+
+def show_detected_types(detections: dict[str, transformer.ColumnDetection]) -> None:
     st.dataframe(
         pd.DataFrame(
             {
@@ -267,7 +298,10 @@ def show_conversions(original: pd.DataFrame) -> None:
         column_config={"Match": st.column_config.NumberColumn(format="%.0f%%")},
     )
 
-    st.subheader("Convert a column")
+
+def show_conversion_form(
+    original: pd.DataFrame, detections: dict[str, transformer.ColumnDetection]
+) -> None:
     # Start with the columns that have a suggestion.
     columns = sorted(detections, key=lambda c: detections[c].suggested_target is None)
     column = st.selectbox("Column", columns)
@@ -279,8 +313,6 @@ def show_conversions(original: pd.DataFrame) -> None:
     # exactly what was previewed.
     if conversion and st.session_state.get("pending_conversion") == conversion:
         show_conversion_preview(original, conversion)
-
-    show_applied_conversions(original)
 
 
 def choose_conversion(
@@ -427,7 +459,14 @@ def show_applied_conversions(original: pd.DataFrame) -> None:
     if result is None:
         return
 
-    st.subheader("Applied conversions")
+    with st.container(key="card_applied"):
+        st.subheader("Applied conversions")
+        list_applied_conversions(original, result)
+
+
+def list_applied_conversions(
+    original: pd.DataFrame, result: transformer.TransformResult
+) -> None:
     for report in result.reports:
         text, button = st.columns([4, 1], vertical_alignment="center")
         # st.text: column names may contain Markdown.
@@ -489,12 +528,13 @@ def show_cleaning(converted: pd.DataFrame) -> None:
         st.rerun()  # Redraw the page so every tab uses the cleaned data.
 
     if "cleaned_data" in st.session_state:
-        st.subheader("What changed")
-        for change in st.session_state["cleaning_report"] or ["Nothing needed cleaning."]:
-            st.text(f"• {change}")  # st.text: column names may contain Markdown.
-        st.download_button(
-            "Download cleaned CSV",
-            data=to_csv_bytes(st.session_state["cleaned_data"]),
-            file_name="cleaned_data.csv",
-            mime="text/csv",
-        )
+        with st.container(key="card_cleaned"):
+            st.subheader("What changed")
+            for change in st.session_state["cleaning_report"] or ["Nothing needed cleaning."]:
+                st.text(f"• {change}")  # st.text: column names may contain Markdown.
+            st.download_button(
+                "Download cleaned CSV",
+                data=to_csv_bytes(st.session_state["cleaned_data"]),
+                file_name="cleaned_data.csv",
+                mime="text/csv",
+            )
