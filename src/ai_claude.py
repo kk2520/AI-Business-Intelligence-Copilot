@@ -11,7 +11,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from src.ai_tools import Dataset, ToolError, ToolResult, get_tool_definitions, run_tool
+from src.ai_tools import Dataset, ToolError, ToolResult, describe_filters, get_tool_definitions, run_tool
 
 DEFAULT_MODEL = "claude-opus-5-6"
 MAX_ROUNDS = 8  # Requests per question, so a question cannot run up a large bill.
@@ -140,7 +140,7 @@ def answer_with_claude(
     for earlier_question, earlier_answer in history:
         messages.append({"role": "user", "content": earlier_question})
         messages.append({"role": "assistant", "content": earlier_answer})
-    messages.append({"role": "user", "content": question})
+    messages.append({"role": "user", "content": question + _describe_context(dataset)})
     results: list[ToolResult] = []
     usage = Usage(model)
 
@@ -157,6 +157,22 @@ def answer_with_claude(
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": _run_calls(dataset, response, results)})
     raise ProviderError("Claude needed too many steps. Ask a more specific question.")
+
+
+def _describe_context(dataset: Dataset) -> str:
+    """Tell Claude about the filters that the user sees above the conversation."""
+    filters = describe_filters(dataset)
+    if not filters:
+        return ""
+    compared = "the same period last year" if dataset.comparison == "last_year" else \
+        "the period just before"  # fmt: skip
+    # JSON marks the values as data, because product names come from an uploaded file.
+    return (
+        f"\n\n[Filters chosen in the app: {json.dumps(filters, ensure_ascii=False)}. The tools "
+        "use them unless you give other dates or values. Only the user can remove a filter completely. "
+        "State the filters in the answer. The app "
+        f"compares with {compared}.]"
+    )
 
 
 def _run_calls(dataset: Dataset, response: Any, results: list[ToolResult]) -> list[dict]:

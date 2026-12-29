@@ -229,7 +229,7 @@ def make_forecast(history: pd.DataFrame, grain: kpis.Grain, horizon: int) -> For
     low, high = values - Z_80 * spread, values + Z_80 * spread
     if not can_be_negative:
         values, low, high = (np.maximum(v, 0) for v in (values, low, high))
-    code = kpis._GRAIN_CODES[grain]
+    code = kpis.GRAIN_CODES[grain]
     first = pd.Period(history["period"].iloc[-1], freq=code) + 1
     periods = pd.period_range(first, periods=horizon, freq=code).start_time
     reason = (

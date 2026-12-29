@@ -131,7 +131,9 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | Returns are judged on the complete order, before any filter | One returned line must not turn a sale into a return, or the reverse |
 | The currency choice only affects money | Orders, customers and units do not depend on a currency |
 | Average order value divides by orders that have an amount in that currency | Other orders would pull the average down |
-| Dashboard filters apply to the Dashboard tab only | Data quality must always describe the whole dataset |
+| One toolbar filters all analysis pages, never the data pages | Data quality must always describe the whole dataset |
+| Clicks on charts change the toolbar, not a second selection | Cards, charts, tables and exports cannot disagree |
+| Start with the last 12 full months if the year before is covered | A figure without a comparison says little |
 | The Copilot works offline with rules; Claude is switched on by the user | No cost and no data transfer by surprise |
 | SQL on a dataset runs in SQLite in memory | The same guard and templates work without a server |
 | Forecast methods must beat a simple baseline in tests on the past | A complex method is not better by itself |
@@ -203,6 +205,7 @@ that matter most:
 | `sql_guard.py` | Accept anything that is not on its lists |
 | `accounts.py` | Query a dataset without the user's ID |
 | `dashboard/*` | Contain business calculations |
+| `dashboard/style.css` | Contain anything the theme in `.streamlit/config.toml` can do |
 
 Add a new module when a feature has its own responsibility, not before it is
 needed.
@@ -223,15 +226,24 @@ needed.
   always-present container. Otherwise the page jumps back to the first tab.
 - KPI formulas exist only in `kpis.calculate_by_group()`; cards, trends and bars share
   it. Always give `prepare_data()` the complete dataset and filter its result.
-- The Dashboard tab only runs while it is open (`st.tabs(on_change="rerun")`). Its
-  widgets use `persist_state="page"`, or closing the tab would clear the filters.
-- The Dashboard is a fragment: its widgets do not re-run the other tabs.
+- Pages use `st.navigation`. Toolbar widgets need `persist_state="session"`, or a page
+  change would clear them.
+- Go to a page with `navigation.go_to()`. In a callback, set `st.session_state["go_to"]`
+  instead; a callback inside a fragment does not re-run the app, so use `go_to()` there.
+- The upload field empties on a page change; `datasets.keep_upload()` keeps the file.
+- A clicked chart gets a new key (`charts.get_chart_key()`), or its old mark would stay.
+- The Copilot gets the filters of the toolbar as defaults (`Dataset.period`, `Dataset.values`).
+  What a question names replaces them, and the answer states both. Only names of products,
+  categories and countries may appear in text for Claude.
+- `kpi_view.remember_columns()` keeps facts about columns until the data changes.
+- `selection.remember()` keeps results per selection. Never modify what it returns.
+- Interface tests share `tests/ui_base.py`, which can also click on charts.
 - Words that mark an ID are defined once, in `transformer.py` (`ID_SUFFIXES` and
   `_ID_LAST_WORDS`).
 - `st.cache_data` is shared by all sessions of the server. Its key must be the complete
   content, never only a name.
-- `Data and dashboard` holds the tabs; the other pages get a `Source` from `app.py`.
-  `selection.choose_selection()` gives them all the same filters.
+- Pages get a `Source` or `OpenData` from `app.py`. `selection.choose_selection()` gives
+  all analysis pages the same filters.
 - A question that the offline rules do not fully understand is refused, never half answered.
 - Weeks start on Monday. Incomplete periods are left out of forecasts and report charts.
 - Text from datasets goes through `kpi_view.escape()` before Markdown.
@@ -321,9 +333,11 @@ python -m unittest discover tests     # the same tests, slower
 ## 9. Current status
 
 **Milestones 1 to 9 are complete. Milestone 10 covers accounts but not workspaces, and
-Milestone 11 is prepared but not deployed.** Milestones 1 to 3 are merged into `main`; the
-others are on stacked branches, each based on the one before (see `docs/PROGRESS.md`).
-There is no GitHub remote. 337 tests pass on Windows.
+Milestone 11 is prepared but not deployed.** All of them are merged into the local `main`.
+There is no GitHub remote.
+
+A redesign of the interface is on `feature/ui-redesign`, not merged. All seven phases are done
+(see `docs/PROGRESS.md`). 371 tests pass on Windows.
 
 Never tried for real, so do not claim that it works:
 
@@ -361,9 +375,13 @@ Known limitations:
   first day of its first month, that month cannot be used for comparison.
 - An order with lines in several periods or categories counts in each of them.
 - Without amounts, returns cannot be recognised and every order ID counts.
-- With 500,000 rows, a filter took about 1 second and opening the Dashboard about
-  3.5 seconds on the development PC, because opening a tab re-runs the page.
-- Dashboard tests do not cover layout; check that in a browser.
+- With 525,000 rows, a page took 1 to 8 seconds to open the first time and up to 2 seconds
+  after that on the development PC. SQL Copilot copies the data first, which took 7 to 10 seconds.
+- Interface tests do not cover layout; check that in a browser.
+- SQL Copilot reads the complete dataset, not the filters of the toolbar.
+- Streamlit's upload field contains buttons without a name for screen readers.
+- On phones the toolbar scrolls away with the page.
+- A sidebar that is folded in disappears completely; Streamlit has no narrow icon bar.
 - The offline Copilot only understands typical English questions about the listed KPIs.
 - A forecast needs six active periods; seasons need two to three years.
 - Reports in PDF show Western European letters only, and at most 15 rows of a table.
@@ -390,5 +408,5 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | **Partial.** Accounts and proven isolation are done; workspaces and a complete export of a user's data are open |
 | 11 | Azure deployment | **Prepared.** Open: automated deployment, a real deployment, monitoring, a restore test |
 
-**Next, with the owner's approval:** merge the branches, one paid Claude test with invented
+**Next, with the owner's approval:** merging the redesign, one paid Claude test with invented
 data, then a first test deployment.

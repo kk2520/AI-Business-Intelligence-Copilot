@@ -6,10 +6,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard import kpi_view
-from dashboard.chart_style import CHART_COLOR, SECOND_COLOR
+from dashboard.chart_style import CHART_COLOR, SECOND_COLOR, style_chart
 from dashboard.kpi_view import escape
+from dashboard.page_parts import make_file_name, open_page
 from dashboard.selection import (
-    Selection, Source, choose_selection, money, number, show_metrics, show_table,
+    Selection, Source, money, number, show_metrics, show_table,
 )  # fmt: skip
 from src import anomalies, business, forecasting, kpis, stats
 from src.ai_tools import FORECAST_KPIS, KPI_NAMES, MONEY_KPIS
@@ -20,8 +21,16 @@ DEFAULT_HORIZON = {"day": 14, "week": 4, "month": 3, "quarter": 1}
 BAND_COLOR = "rgba(235, 104, 52, 0.22)"  # SECOND_COLOR, mostly transparent
 
 
+QUESTIONS = [
+    "What is the revenue forecast for the next 3 months?",
+    "How many orders can we expect next month?",
+    "Which days had unusual revenue?",
+]
+
+
+@st.fragment
 def show_forecasting(source: Source) -> None:
-    selection = choose_selection(source, comparison=False)
+    selection = open_page("Forecasting", source, QUESTIONS, mode="history", needs_revenue=False)
     if selection is None:
         return
     forecast, unusual, statistics = st.tabs(
@@ -53,11 +62,11 @@ def choose_series(selection: Selection, key: str) -> tuple[str, str] | None:
         return None
     left, right = st.columns(2)
     kpi = left.selectbox("Measure", available, format_func=KPI_NAMES.get, key=f"{key}_kpi",
-                         persist_state="page")  # fmt: skip
+                         persist_state="session")  # fmt: skip
     days = (selection.dates[1] - selection.dates[0]).days
     default = "month" if days > 420 else "week" if days > 100 else "day"
     step = right.selectbox("Step", list(STEPS), list(STEPS).index(default), format_func=STEPS.get,
-                           key=f"{key}_step", persist_state="page")  # fmt: skip
+                           key=f"{key}_step", persist_state="session")  # fmt: skip
     return kpi, step
 
 
@@ -80,7 +89,7 @@ def show_forecast(selection: Selection) -> None:
         f"{STEPS[step]} periods ahead", 1, forecasting.MAX_HORIZON[step], DEFAULT_HORIZON[step],
         key=f"forecast_ahead_{step}",
     )  # fmt: skip
-    st.caption("The history follows the period chosen under Filters.")
+    st.caption("The history runs up to the end of the chosen period. Custom dates also set its start.")
     history, notes = forecasting.get_history(selection.selected, kpi, step, *selection.dates)
     try:
         forecast = forecasting.make_forecast(history, step, ahead)
@@ -89,21 +98,30 @@ def show_forecast(selection: Selection) -> None:
         return
     display = get_display(kpi, selection)
     show_forecast_cards(forecast, display, ahead, step)
-    show_forecast_chart(forecast, display)
-    st.info(
-        "**This is an estimate, not a promise.** It only continues patterns of the past. It "
-        "does not know about promotions, prices, stock or competitors."
-    )
-    for note in (*notes, *forecast.notes):
-        st.caption(f"- {escape(note)}")
-    st.subheader("How reliable is it?")
-    show_accuracy(forecast, display, ahead, step)
-    show_table(
-        forecast.future.round({"forecast": 2, "low": 2, "high": 2}),
-        {"period": "Start of period", "forecast": "Estimate", "low": "Low", "high": "High"},
-        f"forecast_{kpi}.csv",
-    )
-    show_pattern(history, step)
+    with st.container(key="card_forecast_chart"):
+        st.subheader(f"{escape(display.label)}: actual and estimate")
+        show_forecast_chart(forecast, display)
+        st.info(
+            "**This is an estimate, not a promise.** It only continues patterns of the past. "
+            "It does not know about promotions, prices, stock or competitors."
+        )
+        for note in (*notes, *forecast.notes):
+            st.caption(f"- {escape(note)}")
+    with st.container(key="wrap_forecast"):
+        left, right = st.columns(2)
+        with left.container(key="card_forecast_table", height="stretch"):
+            st.subheader("Estimates")
+            show_table(
+                forecast.future.round({"forecast": 2, "low": 2, "high": 2}),
+                {"period": "Start of period", "forecast": "Estimate", "low": "Low", "high": "High"},
+                make_file_name(f"forecast_{kpi}", selection, ".csv"),
+            )
+        with right.container(key="card_accuracy", height="stretch"):
+            st.subheader("How reliable is it?")
+            show_accuracy(forecast, display, ahead, step)
+    with st.container(key="card_pattern"):
+        st.subheader("Trend and repeating pattern")
+        show_pattern(history, step)
 
 
 def show_forecast_cards(forecast: Forecast, display, ahead: int, step: str) -> None:
@@ -124,7 +142,9 @@ def show_forecast_cards(forecast: Forecast, display, ahead: int, step: str) -> N
     show_metrics(metrics)
 
 
-def show_forecast_chart(forecast: Forecast, display) -> None:
+def show_forecast_chart(
+    forecast: Forecast, display, key: str = "forecast_chart", height: int = 380
+) -> None:
     history, future = forecast.history, forecast.future
     value_format = kpi_view.value_format(display)
     # The estimate starts at the last actual value, so that the lines connect.
@@ -143,8 +163,9 @@ def show_forecast_chart(forecast: Forecast, display) -> None:
                       hovertemplate=f"%{{x|%d %b %Y}}<br>Estimate %{{y:{value_format}}}<extra></extra>")  # fmt: skip
     chart.update_yaxes(title=kpi_view.axis_title(display), tickformat=kpi_view.axis_format(display),
                        rangemode="tozero")  # fmt: skip
-    chart.update_layout(margin_t=20, height=380, legend={"orientation": "h", "y": 1.1})
-    st.plotly_chart(chart, width="stretch", key="forecast_chart")
+    chart.update_layout(legend={"orientation": "h", "y": -0.18, "yanchor": "top"})
+    st.plotly_chart(style_chart(chart, height), width="stretch", key=key,
+                    alt=f"{display.label}: past values, estimate and likely range")  # fmt: skip
 
 
 def show_accuracy(forecast: Forecast, display, ahead: int, step: str) -> None:
@@ -186,7 +207,6 @@ def format_percent(value: float | None) -> str:
 
 
 def show_pattern(history: pd.DataFrame, step: str) -> None:
-    st.subheader("Trend and repeating pattern")
     try:
         parts = forecasting.decompose(history, step)
     except ForecastError as error:
@@ -205,8 +225,8 @@ def show_pattern(history: pd.DataFrame, step: str) -> None:
                     labels={"period": "", "value": ""}, color_discrete_sequence=[CHART_COLOR])  # fmt: skip
     chart.update_yaxes(matches=None)
     chart.for_each_annotation(lambda a: a.update(text=a.text.split("=")[-1]))
-    chart.update_layout(margin_t=20)
-    st.plotly_chart(chart, width="stretch", key="pattern_chart")
+    st.plotly_chart(style_chart(chart), width="stretch", key="pattern_chart",
+                    alt="Trend, repeating pattern and irregular rest")  # fmt: skip
 
 
 # --------------------------------------------------------------------------
@@ -221,9 +241,16 @@ def show_unusual(selection: Selection) -> None:
     )
     chosen = choose_series(selection, "unusual")
     if chosen:
-        show_unusual_periods(selection, *chosen)
-    show_changed_products(selection)
-    show_outliers(selection)
+        with st.container(key="card_unusual"):
+            show_unusual_periods(selection, *chosen)
+    roles = selection.roles
+    column = roles.product or roles.category
+    if column and selection.dates and "amount" in selection.data:
+        with st.container(key="card_changed"):
+            show_changed_products(selection, column)
+    if choices := get_outlier_choices(selection):
+        with st.container(key="card_outliers"):
+            show_outliers(selection, choices)
 
 
 def show_unusual_periods(selection: Selection, kpi: str, step: str) -> None:
@@ -240,8 +267,9 @@ def show_unusual_periods(selection: Selection, kpi: str, step: str) -> None:
                       marker={"color": SECOND_COLOR, "size": 10}, customdata=found[["reason"]],
                       hovertemplate="%{x|%d %b %Y}<br>%{customdata[0]}<extra></extra>")  # fmt: skip
     chart.update_yaxes(tickformat=kpi_view.axis_format(display), rangemode="tozero")
-    chart.update_layout(margin_t=20, height=320, showlegend=False)
-    st.plotly_chart(chart, width="stretch", key="unusual_chart")
+    chart.update_layout(height=320, showlegend=False)
+    st.plotly_chart(style_chart(chart), width="stretch", key="unusual_chart",
+                    alt=f"{display.label} per {step} with unusual values marked")  # fmt: skip
     for note in notes:
         st.caption(escape(note))
     if found.empty:
@@ -252,11 +280,7 @@ def show_unusual_periods(selection: Selection, kpi: str, step: str) -> None:
                        "reason": "Why it was flagged"}, "unusual_periods.csv")  # fmt: skip
 
 
-def show_changed_products(selection: Selection) -> None:
-    roles = selection.roles
-    column = roles.product or roles.category
-    if not (column and selection.dates and "amount" in selection.data):
-        return
+def show_changed_products(selection: Selection, column: str) -> None:
     st.subheader(f"{column}: sudden changes")
     month = kpis.get_preset_range("last_month", *selection.dates)
     if month is None:
@@ -273,8 +297,9 @@ def show_changed_products(selection: Selection) -> None:
                        "change": "Change", "reason": "Why it was flagged"}, "changed_items.csv")  # fmt: skip
 
 
-def show_outliers(selection: Selection) -> None:
-    roles, data, df = selection.roles, selection.selected, selection.source.data
+def get_outlier_choices(selection: Selection) -> dict[str, tuple[str, str, str]]:
+    """Return name -> (column to group by, value, what one group is)."""
+    roles, data = selection.roles, selection.selected
     choices = {}
     if roles.order and "amount" in data:
         choices["Order values"] = (roles.order, "amount", "orders")
@@ -284,8 +309,11 @@ def show_outliers(selection: Selection) -> None:
         choices["Customer revenue"] = (roles.customer, "amount", "customers")
     if roles.product and "amount" in data:
         choices["Product revenue"] = (roles.product, "amount", "products")
-    if not choices:
-        return
+    return choices
+
+
+def show_outliers(selection: Selection, choices: dict[str, tuple[str, str, str]]) -> None:
+    data, df = selection.selected, selection.source.data
     st.subheader("Outliers")
     name = st.selectbox("Look at", list(choices), key="outlier_choice")
     column, value, what = choices[name]
@@ -310,7 +338,17 @@ def show_statistics(selection: Selection) -> None:
     if table.empty:
         st.info("There are no numeric columns to describe.")
         return
-    st.subheader("Numeric columns")
+    with st.container(key="card_numbers"):
+        st.subheader("Numeric columns")
+        show_numbers(table)
+    with st.container(key="card_distribution"):
+        show_distribution(df, table["column"].tolist())
+    with st.container(key="card_relations"):
+        st.subheader("Relationships")
+        show_relationships(df)
+
+
+def show_numbers(table: pd.DataFrame) -> None:
     show_table(table, {
         "column": "Column", "values": "Values", "mean": "Average", "median": "Median",
         "deviation": "Standard deviation", "minimum": "Lowest", "quartile_1": "25% are below",
@@ -319,18 +357,24 @@ def show_statistics(selection: Selection) -> None:
     }, "statistics.csv")  # fmt: skip
     st.caption("Far-out values lie more than 1.5 times the middle half's width outside it. "
                "With uneven data, many normal values do.")  # fmt: skip
-    column = st.selectbox("Distribution of", table["column"], key="distribution_column")
+
+
+def show_distribution(df: pd.DataFrame, columns: list[str]) -> None:
+    column = st.selectbox("Distribution of", columns, key="distribution_column")
     values = df[column].dropna()
     low, high = values.quantile([0.01, 0.99])
     shown = values[values.between(low, high)]
     counts = px.histogram(shown, nbins=40, color_discrete_sequence=[CHART_COLOR],
                           labels={"value": column})  # fmt: skip
-    counts.update_layout(showlegend=False, margin_t=20, height=300, bargap=0.05,
+    counts.update_layout(showlegend=False, height=300, bargap=0.05,
                          yaxis_title="Rows", xaxis_title=column)  # fmt: skip
-    st.plotly_chart(counts, width="stretch", key="distribution_chart")
+    st.plotly_chart(style_chart(counts), width="stretch", key="distribution_chart",
+                    alt=f"Distribution of {column}")  # fmt: skip
     st.caption(f"The highest and lowest 1% are not shown ({len(values) - len(shown):,} rows).")
 
-    st.subheader("Relationships")
+
+
+def show_relationships(df: pd.DataFrame) -> None:
     pairs = stats.calculate_correlations(df)
     if pairs.empty:
         st.info("This needs at least two numeric columns with ten rows.")

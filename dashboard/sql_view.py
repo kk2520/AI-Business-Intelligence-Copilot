@@ -8,14 +8,14 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard.auth_view import write_audit
-from dashboard.chart_style import CHART_COLOR
+from dashboard.chart_style import CHART_COLOR, style_chart
 from dashboard.copilot_view import choose_provider, count_usage
 from dashboard.kpi_view import escape
 from dashboard.selection import Source, show_table, use_stored_dataset
 from src import ai_claude, column_roles, database, kpis, sql_writer
 from src.ai_offline import NotUnderstood
 from src.database import DatabaseError
-from src.sql_guard import UnsafeSqlError, check_sql
+from src.sql_guard import SafeQuery, UnsafeSqlError, check_sql
 from src.sql_runner import Backend, DatasetBackend, MySqlBackend, QueryResult
 from src.sql_writer import Draft, SqlContext
 
@@ -32,7 +32,8 @@ def show_sql_copilot(source: Source | None) -> None:
     if not places:
         st.info("Open a dataset, or connect to MySQL on the Database page, to use SQL Copilot.")
         return
-    st.write("Ask a question, read the SQL, then run it. Nothing runs before you press **Run**.")
+    st.caption("Ask a question, read the SQL, then run it. Nothing runs before you press **Run**. "
+               "Queries use the complete data, not the filters of the analysis pages.")  # fmt: skip
     place = st.radio("Query", places, horizontal=True, key="sql_place")
     try:
         with st.spinner("Preparing the tables..."):
@@ -92,6 +93,21 @@ def ask(backend: Backend, table: str, place: str, source: Source | None) -> None
         "Your questions and the names and types of tables and columns are sent to Anthropic. "
         "No values from your data are."
     )
+    with st.container(key="card_sql_question"):
+        st.subheader("1. Ask")
+        show_question_form(backend, table, place, source, client)
+    with st.container(key="card_sql_text"):
+        st.subheader("2. Review and run")
+        query = review(backend)
+    # A result stays visible next to the SQL it came from.
+    if query is not None and "sql_result" in st.session_state:
+        with st.container(key="card_sql_result"):
+            show_saved_result(query, place)
+
+
+def show_question_form(
+    backend: Backend, table: str, place: str, source: Source | None, client
+) -> None:
     examples = st.selectbox("Examples", sql_writer.EXAMPLES, index=None, key="sql_example",
                             placeholder="Choose an example or type your own question below")  # fmt: skip
     with st.form("sql_question"):
@@ -106,17 +122,20 @@ def ask(backend: Backend, table: str, place: str, source: Source | None) -> None
         st.session_state["sql_text"] = draft.sql
         st.session_state.pop("sql_result", None)
 
+
+def review(backend: Backend) -> SafeQuery | None:
+    """Show the SQL, check it and run it on request; return the checked query."""
     draft: Draft | None = st.session_state.get("sql_draft")
     if draft:
         show_draft(draft)
     sql = st.text_area("SQL (you can change it, or write your own)", key="sql_text", height=230)
     if not sql.strip():
-        return
+        return None
     try:
         query = check_sql(sql, list(backend.schema.tables), backend.dialect)
     except UnsafeSqlError as error:
         st.error(f"This SQL cannot run. {error}")
-        return
+        return None
     st.caption(
         f"Checked: one read-only query on {escape(', '.join(query.tables) or 'no table')}. "
         f"It returns at most {ROW_LIMIT:,} rows and stops after {TIMEOUT} seconds."
@@ -127,11 +146,15 @@ def ask(backend: Backend, table: str, place: str, source: Source | None) -> None
             result = backend.run(query, ROW_LIMIT, TIMEOUT)
         st.session_state["sql_result"] = (query.sql, result)
         write_audit("SQL query run", f"on {', '.join(query.tables)}")
-    if saved := st.session_state.get("sql_result"):
-        ran, result = saved
-        if ran != query.sql:
-            st.caption("The SQL changed after this result. Run it again to update the result.")
-        show_result(result, place)
+    return query
+
+
+def show_saved_result(query: SafeQuery, place: str) -> None:
+    ran, result = st.session_state["sql_result"]
+    st.subheader("3. Result")
+    if ran != query.sql:
+        st.caption("The SQL changed after this result. Run it again to update the result.")
+    show_result(result, place)
 
 
 def write(backend, table, place, source, question, client) -> Draft:
@@ -204,7 +227,6 @@ def show_draft(draft: Draft) -> None:
 
 def show_result(result: QueryResult, place: str) -> None:
     data = result.data
-    st.subheader("Result")
     if data.empty:
         st.info("The query worked, but no rows match.")
         return
@@ -266,7 +288,8 @@ def show_chart(data: pd.DataFrame) -> None:
         chart = px.line(shown, x=label, y=value, markers=len(data) <= 62,
                         color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         if not pd.api.types.is_datetime64_any_dtype(data[label]):
-            chart.update_xaxes(type="category")
+            chart.update_xaxes(type="category", tickangle=0, nticks=12)
+        chart.update_yaxes(rangemode="tozero")
     else:
         shown = data.head(MAX_BARS)
         if len(data) > MAX_BARS:
@@ -275,8 +298,9 @@ def show_chart(data: pd.DataFrame) -> None:
         chart = px.bar(shown, x=value, y=label, orientation="h",
                        color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         chart.update_yaxes(type="category", autorange="reversed")
-    chart.update_layout(margin_t=20, height=max(320, 24 * len(shown)) if not is_time else 320)
-    st.plotly_chart(chart, width="stretch", key="sql_chart")
+    chart.update_layout(height=max(320, 24 * len(shown)) if not is_time else 320)
+    st.plotly_chart(style_chart(chart), width="stretch", key="sql_chart",
+                    alt=f"{value} by {label}")  # fmt: skip
 
 
 def format_code(value: object) -> str:

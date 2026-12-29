@@ -6,6 +6,7 @@ import time
 import streamlit as st
 
 from dashboard.kpi_view import escape
+from dashboard.navigation import PAGE_NAMES, get_current_name
 from dashboard.selection import Source, use_stored_dataset
 from src import accounts, ai_analyst, ai_claude, database
 from src.accounts import AccountError, User
@@ -89,13 +90,21 @@ def write_audit(action: str, detail: str = "") -> None:
 
 
 def show_sign_in(engine) -> None:
-    with st.form("sign_in"):
-        st.subheader("Sign in")
-        username = st.text_input("User name", autocomplete="username")
-        password = st.text_input("Password", type="password", autocomplete="current-password")
-        if not st.form_submit_button("Sign in", type="primary"):
+    with st.container(key="sign_in_box"):
+        st.header("AI Business Intelligence Copilot")
+        st.caption("Trustworthy figures from your own sales data.")
+        with st.form("sign_in"):
+            st.subheader("Sign in")
+            username = st.text_input("User name", autocomplete="username")
+            password = st.text_input("Password", type="password", autocomplete="current-password")
+            is_sent = st.form_submit_button("Sign in", type="primary", width="stretch")
             st.caption("An administrator creates the accounts.")
-            return
+        # Messages belong into the box, next to the form.
+        if is_sent:
+            sign_in(engine, username, password)
+
+
+def sign_in(engine, username: str, password: str) -> None:
     try:
         user = accounts.sign_in(engine, username, password)
     except AccountError as error:
@@ -103,8 +112,8 @@ def show_sign_in(engine) -> None:
         return
     forget_session()
     st.session_state.update(user=user, last_active=time.monotonic())
-    if start_page := accounts.get_start_page(engine, user):
-        st.session_state["page"] = start_page
+    if start_page := get_current_name(accounts.get_start_page(engine, user)):
+        st.session_state["go_to"] = start_page
     st.rerun()
 
 
@@ -149,7 +158,9 @@ def show_settings(source: Source | None) -> None:
     }  # fmt: skip
     for name, tab in tabs.items():
         if tab.open:
-            with tab:
+            # The first tab has cards of its own.
+            place = tab if name == "Status" else tab.container(key="card_settings")
+            with place:
                 try:
                     pages[name]()
                 except AccountError as error:
@@ -175,20 +186,23 @@ def show_status() -> None:
         ("Accounts", "On" if accounts.is_enabled() else "Off: everybody who can open the app "
          "can use it", "docs/ACCOUNTS.md"),
     ]  # fmt: skip
-    for name, status, guide in rows:
-        with st.container(border=True):
-            st.write(f"**{name}:** {escape(status)}")
-            st.caption(f"Setup: {guide}")
+    with st.container(key="wrap_status"):
+        for place, (name, status, guide) in zip(st.columns(len(rows)), rows):
+            with place.container(key=f"card_status_{name.lower()}", height="stretch"):
+                st.subheader(name)
+                st.write(escape(status))
+                st.caption(f"Setup: {guide}")
     st.caption(
         "Secrets are read from environment variables or the file .env. The app cannot show or "
         "change them here."
     )
-    st.subheader("Where is my data?")
-    st.markdown(
-        "- Uploads stay in the memory of this session and are not written to disk.\n"
-        "- A dataset is only stored when you press a button: in MySQL, or under My datasets.\n"
-        "- Claude only receives data after you switch it on, and then only summaries."
-    )
+    with st.container(key="card_privacy"):
+        st.subheader("Where is my data?")
+        st.markdown(
+            "- Uploads stay in the memory of this session and are not written to disk.\n"
+            "- A dataset is only stored when you press a button: in MySQL, or under My datasets.\n"
+            "- Claude only receives data after you switch it on, and then only summaries."
+        )
 
 
 def show_datasets(user: User, source: Source | None) -> None:
@@ -229,8 +243,8 @@ def show_datasets(user: User, source: Source | None) -> None:
 
 def show_account(user: User) -> None:
     engine = get_app_engine()
-    pages = st.session_state["page_names"]
-    saved = accounts.get_start_page(engine, user)
+    pages = PAGE_NAMES
+    saved = get_current_name(accounts.get_start_page(engine, user))
     chosen = st.selectbox("Page to open after signing in", pages,
                           pages.index(saved) if saved in pages else 0)  # fmt: skip
     if chosen != (saved or pages[0]):
@@ -243,7 +257,14 @@ def show_account(user: User) -> None:
 def show_users(admin: User) -> None:
     engine = get_app_engine()
     table = accounts.list_users(engine, admin)
-    st.dataframe(table.drop(columns="id"), hide_index=True, width="stretch")
+    st.dataframe(
+        table.drop(columns="id"), hide_index=True, width="stretch",
+        column_config={
+            "username": "User name", "role": "Role", "is_active": "Can sign in",
+            "locked_until": "Locked until (UTC)", "last_login_at": "Last sign-in (UTC)",
+            "created_at": "Created (UTC)",
+        },
+    )  # fmt: skip
     st.caption("Administrators manage accounts. They cannot open the datasets of other people here.")
     with st.form("add_user", clear_on_submit=True):
         st.subheader("Add a user")

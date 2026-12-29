@@ -1,0 +1,105 @@
+/* Only what the theme in .streamlit/config.toml cannot do.
+   "st-key-..." classes come from the key of a Streamlit container. */
+
+/* White cards with a soft shadow: KPI cards and containers called card_... */
+[data-testid="stMetric"],
+[class*="st-key-card_"] {
+  background: #ffffff;
+  border: 1px solid #e1e7ef;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(16, 34, 66, 0.08);
+}
+[data-testid="stMetric"] { padding: 0; height: 100%; overflow: hidden; }
+[class*="st-key-card_"] { padding: 1rem; }
+
+/* Cards and charts move to the next line instead of becoming too narrow. */
+[class*="st-key-cards_"] [data-testid="stHorizontalBlock"],
+[class*="st-key-wrap_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {
+  flex-wrap: wrap;
+}
+[class*="st-key-cards_"] [data-testid="stColumn"] { min-width: 165px; flex: 1 1 165px; }
+[class*="st-key-wrap_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
+  > [data-testid="stColumn"] { min-width: min(330px, 100%); }
+
+/* Tables and downloads sit on white as well. */
+[data-testid="stDataFrame"] { background: #ffffff; border-radius: 10px; }
+
+/* Forms are cards; inside a card they need no second border. */
+[data-testid="stForm"] { background: #ffffff; }
+[class*="st-key-card_"] [data-testid="stForm"] { border: 0; padding: 0; }
+
+/* The sign-in form is a narrow box in the middle. */
+.st-key-sign_in_box { max-width: 26rem; margin: 6vh auto 0; }
+
+/* The filter toolbar stays below the header while the page scrolls. The rule belongs on
+   the outer element, because a sticky element cannot leave its parent. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-toolbar) {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 50;
+}
+.st-key-toolbar {
+  background: #ffffff;
+  border: 1px solid #e1e7ef;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(16, 34, 66, 0.07);
+  padding: 0.6rem 0.9rem 0.75rem;
+}
+.st-key-toolbar_row, .st-key-toolbar_main { gap: 0.6rem; }
+.st-key-path { gap: 0.35rem; }
+.st-key-chips button { min-height: 1.9rem; padding: 0.1rem 0.7rem; border-radius: 999px; }
+
+/* The small charts are always blue; green and red are reserved for the change. */
+[data-testid="stMetricChart"] svg { background: transparent !important; }
+[data-testid="stMetricChart"] .mark-area path { fill: rgba(29, 111, 216, 0.12) !important; }
+[data-testid="stMetricChart"] .mark-line path { stroke: #1d6fd8 !important; }
+
+/* The explanation of a card is shown completely, without scrolling. */
+[data-testid="stTooltipContent"] { max-height: none; }
+[data-testid="stTooltipContent"] thead { display: none; }
+[data-testid="stTooltipContent"] td { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+
+/* Small text and chosen options need a contrast of at least 4.5 to 1 (WCAG AA). */
+[data-testid="stCaptionContainer"] { opacity: 0.75; }
+[data-variant="segmented_control"][data-selected="true"],
+[data-variant="segmented_control"][data-selected="true"] p { color: #1454a6; }
+
+/* Without this, keyboard users cannot see where they are in the menu. */
+[data-testid="stSidebarNav"] a:focus-visible { outline: 2px solid #7db4ff; outline-offset: -2px; }
+
+/* Use the width of the screen, with less empty space above the page title. */
+[data-testid="stMainBlockContainer"] { padding: 3.75rem 2rem 3rem; }
+
+/* The open dataset stays visible below a long menu. */
+[data-testid="stSidebarUserContent"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 0.75rem 0 1rem;
+  background: #0b1f3a;
+  border-top: 1px solid #24406b;
+}
+[data-testid="stSidebarUserContent"] hr { display: none; }
+.st-key-dataset_status { gap: 0.15rem; }
+
+/* On phones the toolbar would cover half of the screen, so it scrolls away there. */
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding: 3.75rem 1rem 2rem; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-toolbar) { position: static; }
+  /* Two filters next to each other instead of one below the other. */
+  .st-key-toolbar_main > * { flex: 1 1 calc(50% - 0.6rem) !important; min-width: 0; }
+  .st-key-toolbar_main > * > * { width: 100% !important; }
+  .st-key-toolbar_main [data-testid="stPopover"] button,
+  .st-key-toolbar_main [data-testid="stButton"] button { width: 100% !important; }
+  .st-key-toolbar_row { flex-wrap: wrap; }
+  .st-key-toolbar_row > :has(> .st-key-toolbar_main) { flex: 1 1 100% !important; }
+  /* Long amounts must fit into half of a phone screen. */
+  [data-testid="stMetricValue"], [data-testid="stMetricValue"] * { font-size: 1.3rem; }
+  /* Buttons may use the full width, which leaves room for a finger. */
+  .st-key-page_actions { justify-content: flex-start; }
+}
+
+/* People who switched off animations in their system see none. */
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -232,3 +232,63 @@ def list_metric_status(data: pd.DataFrame, roles: ColumnRoles) -> list[MetricSta
         )  # fmt: skip
     )
     return result
+
+
+# These add up over groups, so a share of the total makes sense.
+ADDITIVE_KPIS = ("revenue", "gross_revenue", "units_sold", "cost", "gross_profit")
+
+
+def compare_groups(
+    data: pd.DataFrame, labels: pd.Series, kpi: KpiKey, earlier: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Return a KPI for every group with its share and its change, highest first.
+
+    Columns: category, value, share, previous, change_percent. A share is only given for
+    KPIs that add up, and a change in percent only when the earlier value was positive.
+    """
+    table = kpis.calculate_breakdown(data, kpi, labels)
+    total = kpis.calculate_value(data, kpi) if kpi in ADDITIVE_KPIS else None
+    table["share"] = table["value"] / total if total and total > 0 else float("nan")
+    table["previous"] = float("nan")
+    if earlier is not None:
+        groups = kpis.to_labels(labels.loc[earlier.index])
+        before = kpis.calculate_by_group(earlier, kpi, groups)
+        table["previous"] = table["category"].map(before).astype("float64")
+        if kpis.is_total(kpi):  # Without rows, the earlier total was zero.
+            table.loc[~table["category"].isin(before.index), "previous"] = 0.0
+    base = table["previous"].where(table["previous"] > 0)
+    table["change_percent"] = 100 * (table["value"] - table["previous"]) / base
+    return table
+
+
+@dataclass(frozen=True)
+class ProfitStep:
+    """One step from gross revenue to profit. Changes are negative when they reduce it."""
+
+    name: str
+    value: float
+    is_total: bool
+
+
+def explain_profit(data: pd.DataFrame, roles: ColumnRoles) -> list[ProfitStep]:
+    """Return the steps from gross revenue to gross profit; they always add up.
+
+    Gross profit only covers rows that have both revenue and cost, so revenue without a
+    cost is its own step. Without any costs, the steps end at net revenue.
+    """
+    gross = calculate(data, roles, "gross_revenue")
+    returns = calculate(data, roles, "returns_value")
+    revenue = calculate(data, roles, "revenue")
+    if gross is None or returns is None or revenue is None:
+        return []
+    steps = [ProfitStep("Gross revenue", gross, True), ProfitStep("Returns", returns, False),
+             ProfitStep("Net revenue", revenue, True)]  # fmt: skip
+    profit = calculate(data, roles, "gross_profit")
+    if profit is None:
+        return steps
+    both = data[data["amount"].notna() & data["cost"].notna()]
+    covered = kpis.calculate_value(both, "revenue") or 0.0
+    if abs(revenue - covered) >= 0.01:
+        steps.append(ProfitStep("Revenue without a cost", covered - revenue, False))
+    steps.append(ProfitStep("Cost", profit - covered, False))
+    return [*steps, ProfitStep("Gross profit", profit, True)]

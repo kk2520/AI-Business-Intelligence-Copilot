@@ -18,7 +18,7 @@ def find_issues(df: pd.DataFrame) -> pd.DataFrame:
 
     add("(all)", "Repeated rows", df.duplicated().sum(),
         "Check if they are mistakes. Two identical sales can both be real.")  # fmt: skip
-    add("(all)", "Completely empty rows", df.isna().all(axis=1).sum(), "Remove them in Clean data.")
+    add("(all)", "Completely empty rows", df.isna().all(axis=1).sum(), "Remove them under Cleaning.")
     for position, name in enumerate(df.columns):
         values = df.iloc[:, position]  # By position, because names can occur twice.
         known = values.dropna()
@@ -35,9 +35,9 @@ def find_issues(df: pd.DataFrame) -> pd.DataFrame:
             is_text = known.map(lambda v: isinstance(v, str))
             if is_text.any() and not is_text.all():
                 add(name, "Text and numbers mixed", min(is_text.sum(), (~is_text).sum()),
-                    "Codes can stay mixed. Convert amounts in Convert types.")  # fmt: skip
+                    "Codes can stay mixed. Convert amounts under Cleaning.")  # fmt: skip
             texts = known[is_text].astype("str")
-            add(name, "Spaces around text", (texts != texts.str.strip()).sum(), "Trim them in Clean data.")
+            add(name, "Spaces around text", (texts != texts.str.strip()).sum(), "Trim them under Cleaning.")
     return pd.DataFrame(issues, columns=["Column", "Problem", "Rows", "Advice"])
 
 

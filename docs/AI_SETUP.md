@@ -39,6 +39,7 @@ Anthropic, so it is not available to organizations with zero data retention.
 | Your question and the recent conversation | The rows of your file |
 | Column names, periods, and names such as products and countries | Customer IDs: they are replaced by "Customer 1" |
 | Totals that the app calculated | Passwords or connection details |
+| AI Copilot: the active period and filters. Products, categories and countries by name, other columns only as "2 chosen" | Names of people you filtered by |
 | SQL Copilot: table names, column names and types | Query results |
 
 Names of products or categories can be confidential too. Leave Claude off if they are.

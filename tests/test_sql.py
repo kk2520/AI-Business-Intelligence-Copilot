@@ -181,6 +181,25 @@ class RunnerTests(unittest.TestCase):
             self.run_sql("SELECT nope FROM dataset")
 
 
+class LoadingTests(unittest.TestCase):
+    def test_values_arrive_unchanged(self):
+        data = pd.DataFrame({
+            "text": ["a", None, "Wärme", "a"],
+            "mixed": pd.Series([1, True, "x", 85123.0], dtype=object),
+            "day": pd.to_datetime([
+                "2024-01-02 10:11:12", None, "2024-01-02 00:00:00", "2024-01-03 00:00:00",
+            ]),
+        })  # fmt: skip
+        backend = DatasetBackend(data)
+        rows = backend._connection.execute('SELECT * FROM "dataset"').fetchall()
+        self.assertEqual(rows, [
+            ("a", "1", "2024-01-02 10:11:12"),
+            (None, "True", None),
+            ("Wärme", "x", "2024-01-02 00:00:00"),
+            ("a", "85123", "2024-01-03 00:00:00"),
+        ])  # fmt: skip
+
+
 class ClaudeSqlTests(unittest.TestCase):
     SCHEMA = Schema({"sales": {"a": "INTEGER"}}, ["sales.shop_id -> shop.id"])
 

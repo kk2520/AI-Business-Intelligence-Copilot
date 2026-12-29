@@ -20,7 +20,9 @@ def show_database(source: Source | None) -> None:
         return
     settings: ConnectionSettings | None = st.session_state.get("db_settings")
     if settings is None:
-        show_connection_form()
+        with st.container(key="card_connection"):
+            st.subheader("Connect to MySQL")
+            show_connection_form()
         return
     status, button = st.columns([4, 1], vertical_alignment="center")
     status.success(f"Connected to **{escape(settings.describe())}** "
@@ -35,13 +37,13 @@ def show_database(source: Source | None) -> None:
     )  # fmt: skip
     try:
         if browse.open:
-            with browse:
+            with browse, st.container(key="card_browse"):
                 show_tables()
         if imports.open:
-            with imports:
+            with imports, st.container(key="card_import"):
                 show_import(source, settings)
         if history.open:
-            with history:
+            with history, st.container(key="card_history"):
                 show_history()
     except DatabaseError as error:
         st.error(str(error))

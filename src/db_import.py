@@ -136,13 +136,21 @@ def _choose_type(series: pd.Series) -> tuple[str, object, str]:
         has_zone = isinstance(series.dtype, pd.DatetimeTZDtype)
         note = "Stored in UTC" if has_zone else ""
         return "Date and time", DateTime().with_variant(DATETIME(fsp=6), "mysql"), note
-    longest = int(series.dropna().map(lambda v: len(to_text(v))).max() or 0) if series.notna().any() else 0
+    # Every different value is measured once; long columns repeat most of them.
+    longest = max((len(to_text(value)) for value in _get_different_values(series)), default=0)
     note = "" if isinstance(series.dtype, pd.StringDtype) else "Mixed values are stored as text"
     for length in _LENGTHS:
         # Some room is left for longer values later.
         if longest * 1.2 <= length:
             return f"Text ({length})", String(length), note
     return "Long text", Text().with_variant(LONGTEXT(), "mysql"), note
+
+
+def _get_different_values(series: pd.Series) -> list:
+    if isinstance(series.dtype, pd.StringDtype):
+        return series.dropna().unique().tolist()
+    # Python treats 1 and True as equal, so mixed columns are read completely.
+    return series.dropna().tolist()
 
 
 def to_text(value: object) -> str:
@@ -322,6 +330,8 @@ def to_sql_values(series: pd.Series) -> list:
         return [v if np.isfinite(v) else None for v in series.tolist()]
     if types.is_numeric_dtype(series):  # Whole numbers and booleans
         return [None if v is pd.NA else v for v in series.tolist()]
+    if isinstance(series.dtype, pd.StringDtype):  # Text needs no conversion.
+        return [v if isinstance(v, str) else None for v in series.tolist()]
     return [None if pd.isna(v) else to_text(v) for v in series.tolist()]
 
 

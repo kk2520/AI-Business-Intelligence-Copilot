@@ -1,19 +1,21 @@
-"""The filter bar shared by all analysis pages.
+"""The selection that all analysis pages work with, and small shared pieces."""
 
-It uses the same widgets and keys as the Dashboard tab, so a filter chosen on one
-page is still active on the next.
-"""
-
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import Any
 
 import pandas as pd
 import streamlit as st
 
 from dashboard import kpi_view
 from dashboard.kpi_view import Display, Period
+from dashboard.toolbar import show_toolbar
 from src import kpis
 from src.column_roles import ColumnRoles
+
+MAX_REMEMBERED = 8  # Selections per session
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,7 @@ class Source:
 
 @dataclass(frozen=True)
 class Selection:
-    """The rows and columns chosen in the filter bar."""
+    """The rows and columns chosen in the toolbar."""
 
     source: Source
     roles: ColumnRoles
@@ -54,10 +56,35 @@ class Selection:
         return first, last
 
     @property
+    def wants_comparison(self) -> bool:
+        """False when the user switched the comparison off, or without dates."""
+        if self.period is None:
+            return False
+        return self.period.chosen is None or self.period.comparison != "none"
+
+    @property
     def undated(self) -> pd.DataFrame:
         """Rows that match every filter except the dates, for customer history."""
         filters = kpis.Filters(values=self.filters.values)
         return self.data[kpis.get_filter_mask(self.source.data, filters)]
+
+    def without(self, column: str) -> "Selection":
+        """The same selection without the filter on one column.
+
+        A chart that was clicked keeps all its bars this way and only highlights the
+        chosen ones.
+        """
+        if not self.filters.values.get(column):
+            return self
+        values = {c: v for c, v in self.filters.values.items() if c != column}
+        filters = replace(self.filters, values=values)
+        df, date_column = self.source.data, self.roles.date
+        earlier = self.earlier
+        if self.earlier_dates:
+            before = kpis.Filters(*self.earlier_dates, values)
+            earlier = self.data[kpis.get_filter_mask(df, before, date_column)]
+        selected = self.data[kpis.get_filter_mask(df, filters, date_column)]
+        return replace(self, filters=filters, selected=selected, earlier=earlier)
 
     def describe(self) -> str:
         parts = [f"{len(self.selected):,} of {len(self.data):,} rows"]
@@ -75,29 +102,31 @@ def use_stored_dataset(name: str, data: pd.DataFrame) -> None:
     number = state.get("stored_number", 0) + 1
     state["stored_number"] = number
     state["stored_dataset"] = (number, name, data)
-    # A new key empties the file uploader; a file there would take priority.
+    state.pop("upload", None)
+    # A new key empties the upload field.
     state["uploader_number"] = state.get("uploader_number", 0) + 1
 
 
-def choose_selection(source: Source, comparison: bool = True) -> Selection | None:
-    """Show the filter bar and return the selection, or None if there is nothing."""
+def choose_selection(source: Source, mode: str = "full") -> Selection | None:
+    """Show the filter toolbar and return the selection, or None if there is nothing.
+
+    See show_toolbar() for the modes.
+    """
     df = source.data
     if df.empty:
         st.warning("There are no rows left. Go back to the original data.")
         return None
     kpi_view.reset_when_data_changed(source.version)
-    roles = kpi_view.choose_roles(df, source.percentages)
-    with st.expander("Filters", expanded=True):
-        currency = kpi_view.choose_currency(df, roles)
-        period = kpi_view.choose_period(df, roles)
-        if period == "incomplete":
-            st.info("Choose an end date to continue.")
-            return None
-        values = kpi_view.choose_values(df, roles)
-        st.button("Reset filters", on_click=kpi_view.reset_filters)
+    roles, currency, period, values = show_toolbar(df, source.percentages, mode)
+    if period == "incomplete":
+        st.info("Choose an end date to continue.")
+        return None
 
     start, end = period.chosen if period and period.chosen else (None, None)
-    st.session_state["kpi_has_filters"] = bool(start or any(values.values()))
+    st.session_state["kpi_has_filters"] = bool(
+        any(values.values())
+        or (period and not st.session_state["kpi_is_default_period"])
+    )
     is_filled = any("with Unknown" in change for change in source.cleaning_report)
     data = prepare(source, roles, currency, ("Unknown",) if is_filled else ())
     filters = kpis.Filters(start, end, values)
@@ -105,18 +134,21 @@ def choose_selection(source: Source, comparison: bool = True) -> Selection | Non
     if not len(selected):  # ".empty" is also true without usable columns.
         st.warning("No rows match these filters. Change or reset them.")
         return None
-    earlier, earlier_dates = (None, None)
-    if comparison:
-        earlier, earlier_dates = kpi_view.get_earlier(df, data, roles, period, values)
+    earlier, earlier_dates = kpi_view.get_earlier(df, data, roles, period, values)
     selection = Selection(
         source, roles, currency, data, selected, earlier, earlier_dates, period, filters
     )
-    st.caption(f"**Source:** {kpi_view.escape(source.name)} | "
-               f"{kpi_view.escape(selection.describe())}")
+    note = f"{len(selected):,} of {len(data):,} rows selected"
+    if selection.dates:
+        note += f" | {kpi_view.format_range(*selection.dates)}"
+    if earlier_dates:
+        note += f" | Changes are compared with {kpi_view.format_range(*earlier_dates)}"
+    st.caption(note)
     if kpis.has_repeated_totals(df, roles):
         st.warning(
             "Most orders show the same revenue on every line. The column may hold the "
-            "total of the whole order, which would count it several times."
+            "total of the whole order, which would count it several times. If so, choose "
+            "another revenue column under **Columns**, or quantity and unit price."
         )
     return selection
 
@@ -132,6 +164,29 @@ def prepare(
         saved = (key, data)
         st.session_state["prepared_data"] = saved
     return saved[1]
+
+
+def remember(selection: Selection, name: str, calculate: Callable[[], Any]) -> Any:
+    """Return a result from this session, or calculate and keep it.
+
+    The key holds everything the result depends on, so a filter that was used before is
+    fast. Results belong to one session and are dropped when the data changes. They must
+    not be modified.
+    """
+    filters = selection.filters
+    chosen = tuple(sorted((c, v) for c, v in filters.values.items() if v))
+    key = (
+        selection.source.version, selection.roles, selection.currency, filters.start,
+        filters.end, chosen, selection.earlier_dates, selection.wants_comparison,
+    )  # fmt: skip
+    results = st.session_state.setdefault("page_results", {})
+    if key not in results:
+        if len(results) >= MAX_REMEMBERED:
+            results.pop(next(iter(results)))  # The oldest
+        results[key] = {}
+    if name not in results[key]:
+        results[key][name] = calculate()
+    return results[key][name]
 
 
 # --------------------------------------------------------------------------
@@ -155,9 +210,14 @@ def show_metrics(
     metrics: list[tuple[Display, float | None, float | None, str]], per_row: int = 4
 ) -> None:
     """Show cards from (display, value, earlier value, explanation)."""
+    if not metrics:
+        return
+    # The key only gives the cards the style that lets them wrap on narrow screens.
+    key = re.sub(r"[^a-z]+", "_", metrics[0][0].label.lower())
     for first in range(0, len(metrics), per_row):
-        row = st.columns(per_row)
-        for place, metric in zip(row, metrics[first : first + per_row]):
+        shown_metrics = metrics[first : first + per_row]
+        row = st.container(key=f"cards_{key}_{first}").columns(len(shown_metrics))
+        for place, metric in zip(row, shown_metrics):
             display, value, before, explanation = metric
             shown, delta = "Not available", None
             if value is not None:
@@ -172,7 +232,7 @@ def show_metrics(
                 kpi_view.escape(display.label), shown, delta=delta, border=True,
                 delta_color="off" if is_flat else "normal",
                 delta_arrow="off" if is_flat else "auto",
-                help=explanation or None,
+                help=explanation or None, height="stretch",
             )  # fmt: skip
 
 
@@ -194,18 +254,34 @@ def show_table(
     config = {}
     for column, name in names.items():
         if column in percentages:
-            config[name] = st.column_config.NumberColumn(format="percent")
+            config[name] = "percent"  # These two are formatted by style_numbers().
         elif column in table and pd.api.types.is_numeric_dtype(table[column]):
-            config[name] = st.column_config.NumberColumn(format="localized")
+            config[name] = "number"
         elif column in table and pd.api.types.is_datetime64_any_dtype(table[column]):
             config[name] = st.column_config.DateColumn(format="D MMM YYYY")
     if len(shown) > rows:
         st.caption(f"Showing {rows:,} of {len(shown):,} rows. The download has all of them.")
-    st.dataframe(shown.head(rows), width="stretch", hide_index=True, column_config=config)
+    st.dataframe(
+        style_numbers(shown.head(rows), config), width="stretch", hide_index=True,
+        column_config={name: c for name, c in config.items() if not isinstance(c, str)},
+    )  # fmt: skip
     st.download_button(
         "Download as CSV", to_csv_bytes(shown), file_name, "text/csv",
         key=f"download-{file_name}",
     )  # fmt: skip
+
+
+def style_numbers(table: pd.DataFrame, config: dict):
+    """Show 1,234 or 1,234.50 or 12.3%, the same in a whole column; sorting still works."""
+    # Adding zero turns -0.0 into 0.0.
+    formats = {
+        name: lambda value: f"{round(value, 3) + 0.0:,.1%}"
+        for name, kind in config.items() if kind == "percent"
+    }  # fmt: skip
+    for name in [name for name, kind in config.items() if kind == "number"]:
+        values = pd.to_numeric(table[name]).dropna()
+        formats[name] = "{:,.0f}" if (values % 1 == 0).all() else "{:,.2f}"
+    return table.style.format(formats, na_rep="")
 
 
 def to_csv_bytes(table: pd.DataFrame) -> bytes:

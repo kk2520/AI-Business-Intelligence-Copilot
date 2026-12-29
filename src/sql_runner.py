@@ -154,7 +154,8 @@ def _to_sqlite_values(series: pd.Series) -> list:
     values = db_import.to_sql_values(series)
     if pd.api.types.is_datetime64_any_dtype(series):
         # SQLite has no date type; its date functions read this text format.
-        return [None if v is None else v.isoformat(" ", "seconds") for v in values]
+        texts = {v: v.isoformat(" ", "seconds") for v in set(values) if v is not None}
+        return [texts.get(v) for v in values]
     return values
 
 

@@ -11,9 +11,10 @@ for real: the Claude API (paid) and the deployment to Azure.
 | Area | What it does |
 |---|---|
 | Data | CSV and Excel with several sheets, MySQL tables, type conversion with preview, cleaning with a change report, quality report |
-| Dashboard | Revenue, orders, average order value, customers, units; filters, trends, comparison with earlier periods |
-| Business analytics | Products (ABC), markets, returns, margins, reasons for a change in revenue, risks and opportunities |
-| Customer analytics | RFM segments, retention, repeat purchases, customers at risk |
+| Overview | Key figures with trend and change, top products, findings, short forecast |
+| Sales, products, finance | Click through markets, products and months down to the order lines; ABC analysis, returns, margins, reasons for a change in revenue |
+| Explore | Any numeric column by any step and group; statistics and distributions |
+| Customers | RFM segments, retention, repeat purchases, customers at risk |
 | Forecasting | Forecasts with a range, tested against a simple baseline; unusual values; correlations |
 | Reports | PDF and Excel; every figure states its calculation, estimates are marked |
 | AI Copilot | Questions in plain English; works offline with rules, or with Claude |
@@ -69,7 +70,7 @@ python tools/run_tests.py
 | Units sold | Sum of quantity |
 | Gross margin | (Revenue − cost) ÷ revenue, over rows that have both |
 
-Columns are found by name and type; check them under **Columns used**. A KPI that cannot be
+Columns are found by name and type; check them under **Columns** in the toolbar. A KPI that cannot be
 calculated is explained, never shown as 0. AED and USD are never added together.
 
 ## Known limitations

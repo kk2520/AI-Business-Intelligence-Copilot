@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from unittest import mock
@@ -37,6 +38,69 @@ def make_dataset(roles=ROLES):
     )
     df["Date"] = pd.to_datetime(df["Date"])
     return Dataset("test", df, kpis.prepare_data(df, roles, "AED"), roles, "AED")
+
+
+class ToolbarFilterTests(unittest.TestCase):
+    """The toolbar gives defaults; what the question names comes first."""
+
+    def ask(self, question, dates=("2025-11-01", "2025-11-30"), **values):
+        period = tuple(map(date.fromisoformat, dates)) if dates else None
+        values = {column: (value,) for column, value in values.items()}
+        return answer_question(replace(make_dataset(), period=period, values=values), question)
+
+    def test_period_and_values_are_used_and_stated(self):
+        answer = self.ask("total revenue", Country="UAE")
+        self.assertEqual(answer.results[0].values["revenue"], 100)
+        self.assertIn("2025-11-01 to 2025-11-30; Country: UAE", answer.results[0].title)
+        self.assertIn("Filter of the toolbar: Country: UAE.", answer.assumptions)
+        self.assertIn("period of the toolbar", answer.assumptions[0])
+
+    def test_the_question_replaces_the_toolbar(self):
+        answer = self.ask("revenue in Oman", Country="UAE")
+        self.assertEqual(answer.results[0].values["revenue"], 200)
+        self.assertNotIn("Filter of the toolbar: Country: UAE.", answer.assumptions)
+        self.assertEqual(self.ask("revenue in December 2025").results[0].values["revenue"], 100)
+        self.assertEqual(self.ask("revenue of all time").results[0].values["revenue"], 400)
+        self.assertEqual(self.ask("total revenue", None).results[0].values["revenue"], 400)
+
+    def test_comparing_the_values_of_a_filtered_column(self):
+        # Within UAE only, "which country" would have one answer; the note says why it has two.
+        answer = self.ask("which country has the highest revenue", Country="UAE")
+        self.assertEqual(answer.results[0].table["country"].tolist(), ["Oman", "UAE"])
+        self.assertIn("filter on Country is not used", " ".join(answer.assumptions))
+        self.assertNotIn("Filter of the toolbar: Country: UAE.", answer.assumptions)
+        # A filter on another column stays active.
+        answer = self.ask("which country has the highest revenue", Item="Lamp")
+        self.assertEqual(answer.results[0].table["country"].tolist(), ["UAE"])
+
+    def test_change_uses_the_toolbar_period(self):
+        answer = self.ask("why did revenue change", ("2025-12-01", "2025-12-15"))
+        # 1 to 15 December (100) against the 15 days before, 16 to 30 November (200).
+        self.assertEqual(
+            (answer.results[0].values["current"], answer.results[0].values["earlier"]), (100, 200)
+        )
+
+    def test_forecast_and_unusual_days_use_the_values(self):
+        data = make_sample_data()
+        roles = build_roles({r: s.columns for r, s in suggest_roles(data).items()})
+        prepared = kpis.prepare_data(data, roles, "AED")
+        whole = Dataset("s", data, prepared, roles, "AED")
+        uae = replace(whole, values={"Country": ("UAE",)})
+        arguments = {"kpi": "revenue", "step": "month", "periods_ahead": 3}
+        # The same as a dataset that only has these rows.
+        rows = data["Country"] == "UAE"
+        only = Dataset("s", data[rows], prepared[rows], roles, "AED")
+        self.assertEqual(
+            run_tool(uae, "get_forecast", arguments).values,
+            run_tool(only, "get_forecast", arguments).values,
+        )
+        self.assertIn("Country: UAE", run_tool(uae, "get_forecast", arguments).title)
+        may = replace(whole, period=(date(2025, 5, 1), date(2025, 5, 31)))
+        found = run_tool(may, "get_unusual_periods", {"kpi": "revenue", "step": "day"})
+        self.assertEqual({(d.year, d.month) for d in found.table["period"]}, {(2025, 5)})
+        self.assertEqual(found.values["checked"], 31)
+        findings = run_tool(may, "get_findings", {})
+        self.assertIn("2025-05-01 to 2025-05-31", findings.values["revenue_change_period"])
 
 
 class ToolTests(unittest.TestCase):
@@ -250,6 +314,25 @@ class ClaudeTests(unittest.TestCase):
         sent = json.dumps(self.requests)
         for private in ["Ann", "Bob"]:
             self.assertNotIn(private, sent)
+
+    def test_toolbar_filters_are_sent_without_names_of_people(self):
+        client = self.make_client(
+            reply("tool_use", call("get_kpis", **NO_PERIOD)),
+            reply("end_turn", text("Revenue was AED 100.")),
+        )
+        dataset = replace(
+            make_dataset(), period=(date(2025, 11, 1), date(2025, 11, 30)),
+            values={"Country": ("UAE",), "Client": ("Ann",)},
+        )  # fmt: skip
+        answer = answer_question(dataset, "Total revenue?", client)
+        self.assertEqual(answer.results[0].values["revenue"], 100)
+        asked = self.requests[0]["messages"][0]["content"]
+        self.assertIn("2025-11-01 to 2025-11-30; Country: UAE; Client: 1 chosen", asked)
+        self.assertNotIn("Ann", json.dumps(self.requests))
+        # Without filters, the question is sent as it is.
+        client = self.make_client(reply("end_turn", text("Hello.")))
+        answer_question(make_dataset(), "Total revenue?", client)
+        self.assertEqual(self.requests[0]["messages"][0]["content"], "Total revenue?")
 
     def test_invented_number_is_reported(self):
         client = self.make_client(reply("end_turn", text("Revenue was AED 987,654.")))

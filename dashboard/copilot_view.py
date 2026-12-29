@@ -7,8 +7,10 @@ import streamlit as st
 
 from dashboard import kpi_view
 from dashboard.auth_view import write_audit
-from dashboard.chart_style import CHART_COLOR
-from dashboard.selection import Source, money, number, percent, prepare, show_table
+from dashboard.chart_style import CHART_COLOR, style_chart
+from dashboard.selection import (
+    Selection, Source, choose_selection, money, number, percent, show_table,
+)  # fmt: skip
 from src import ai_analyst, ai_claude, ai_offline
 from src.ai_analyst import Answer
 from src.ai_tools import KPI_NAMES, MONEY_KPIS, Dataset, ToolResult
@@ -23,32 +25,27 @@ HISTORY_LENGTH = 4  # Earlier questions that Claude gets for follow-up questions
 
 
 def show_copilot(source: Source) -> None:
-    if source.data.empty:
-        st.warning("There are no rows left. Go back to the original data.")
+    selection = choose_selection(source)
+    if selection is None:
         return
-    kpi_view.reset_when_data_changed(source.version)
-    roles = kpi_view.choose_roles(source.data, source.percentages)
-    currency = kpi_view.choose_currency(source.data, roles)
-    is_filled = any("with Unknown" in change for change in source.cleaning_report)
-    data = prepare(source, roles, currency, ("Unknown",) if is_filled else ())
-    dataset = Dataset(source.name, source.data, data, roles, currency)
-
+    dataset = make_dataset(selection)
     state = st.session_state
-    context = (source.version, roles, currency)
+    context = (source.version, selection.roles, selection.currency)
     if state.get("copilot_context") != context:
         # Old answers describe other data, so they must not stay on the page.
         state["copilot_context"], state["copilot_answers"] = context, []
-    st.caption(f"**Source:** {kpi_view.escape(source.name)} | {len(source.data):,} rows | "
-               "The Copilot uses the complete dataset, not the filters of other pages.")
+    st.caption("Answers use the period and filters above, unless your question names others. "
+               "Each answer states what it covers.")  # fmt: skip
     client = choose_provider()
 
     answers: list[Answer] = state["copilot_answers"]
     if not answers:
-        st.write("**Try one of these questions:**")
-        grid = st.columns(2)
-        for position, example in enumerate(ai_offline.EXAMPLES):
-            if grid[position % 2].button(example, key=f"example-{position}", width="stretch"):
-                state["copilot_question"] = example
+        with st.container(key="card_examples"):
+            st.subheader("Try one of these questions")
+            grid = st.columns(2)
+            for position, example in enumerate(ai_offline.EXAMPLES):
+                if grid[position % 2].button(example, key=f"example-{position}", width="stretch"):
+                    state["copilot_question"] = example
     for position, answer in enumerate(answers):
         show_answer(answer, position)
     # The input is always drawn, so that it does not lose its place.
@@ -66,6 +63,18 @@ def show_copilot(source: Source) -> None:
     if answers and st.button("Clear the conversation"):
         state["copilot_answers"] = []
         st.rerun()
+
+
+def make_dataset(selection: Selection) -> Dataset:
+    """Give the Copilot the complete data and the filters of the toolbar as defaults."""
+    period = selection.period
+    is_last_year = period is not None and period.comparison == "last_year"
+    return Dataset(
+        selection.source.name, selection.source.data, selection.data, selection.roles,
+        selection.currency, period.chosen if period else None,
+        {column: chosen for column, chosen in selection.filters.values.items() if chosen},
+        "last_year" if is_last_year else "previous",
+    )  # fmt: skip
 
 
 def count_usage(usage: ai_claude.Usage | None) -> None:
@@ -119,9 +128,9 @@ def choose_provider(what_is_sent: str = WHAT_IS_SENT):
 
 
 def show_answer(answer: Answer, position: int) -> None:
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar=":material/person:"):
         st.text(answer.question)
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=":material/auto_awesome:"):
         if answer.problem:
             st.warning(answer.problem)
         # "$" would start a formula in Markdown.
@@ -152,7 +161,7 @@ def show_answer(answer: Answer, position: int) -> None:
 
 def show_result(result: ToolResult, key: str) -> None:
     """Show a calculation, so the user can check the answer."""
-    with st.expander(f"Calculation: {result.title}"):
+    with st.expander(f"Calculation: {kpi_view.escape(result.title)}"):
         st.caption(f"How: {result.calculation}.")
         if result.chart:
             show_chart(result, key)
@@ -178,6 +187,7 @@ def show_chart(result: ToolResult, key: str) -> None:
     if kind == "line":
         chart = px.line(result.table, x=x, y=y, markers=len(result.table) <= 62,
                         labels={x: "", y: name}, color_discrete_sequence=[CHART_COLOR])  # fmt: skip
+        chart.update_yaxes(rangemode="tozero")
         chart.update_traces(hovertemplate=f"%{{x}}<br>%{{y:{value_format}}}<extra></extra>")
     else:
         title = f"Change in {name.lower()}" if x == "change" else name
@@ -185,5 +195,5 @@ def show_chart(result: ToolResult, key: str) -> None:
                        color_discrete_sequence=[CHART_COLOR])  # fmt: skip
         chart.update_traces(hovertemplate=f"%{{y}}<br>%{{x:{value_format}}}<extra></extra>")
         chart.update_yaxes(type="category", autorange="reversed")
-    chart.update_layout(margin_t=20, height=320)
-    st.plotly_chart(chart, width="stretch", key=f"copilot-chart-{key}")
+    st.plotly_chart(style_chart(chart, 320), width="stretch", key=f"copilot-chart-{key}",
+                    alt=result.title)  # fmt: skip

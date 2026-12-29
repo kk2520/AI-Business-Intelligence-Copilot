@@ -11,3 +11,26 @@ gatherUsageStats = false
 [client]
 # Hides the "Deploy" button.
 toolbarMode = "viewer"
+
+# The look of the app. Colours of charts are in dashboard/chart_style.py, and the few
+# rules that a theme cannot express are in dashboard/style.css.
+[theme]
+base = "light"
+primaryColor = "#1D6FD8"
+backgroundColor = "#F6F8FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#152238"
+borderColor = "#E1E7EF"
+baseRadius = "10px"
+baseFontSize = 15
+headingFontSizes = ["1.6rem", "1.27rem", "1.07rem"]
+metricValueFontSize = "1.7rem"
+metricValueFontWeight = 650
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#0B1F3A"
+secondaryBackgroundColor = "#16305A"
+textColor = "#DCE6F5"
+primaryColor = "#2BB3A3"
+borderColor = "#24406B"
