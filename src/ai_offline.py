@@ -11,7 +11,7 @@ from datetime import date
 import pandas as pd
 
 from src import kpis
-from src.ai_tools import KPI_NAMES, MONEY_KPIS, Dataset, ToolError, ToolResult, run_tool
+from src.ai_tools import FORECAST_KPIS, KPI_NAMES, MONEY_KPIS, Dataset, ToolError, ToolResult, run_tool
 from src.insights import format_money
 
 EXAMPLES = (
@@ -23,6 +23,8 @@ EXAMPLES = (
     "Compare this month with the previous month.",
     "What are the top three business risks in this dataset?",
     "What should the business focus on next month?",
+    "What revenue can we expect in the next 3 months?",
+    "Were there unusual days?",
 )
 # The first match wins, so the more specific names come first.
 KPI_WORDS = [
@@ -98,6 +100,11 @@ def _answer(dataset: Dataset, question: str) -> tuple[str, list[ToolResult], lis
         return _answer_findings(dataset, text)
     if re.search(r"segment|loyal|at[- ]risk|churn|win back|\brfm\b", text):
         return _answer_segments(dataset)
+
+    if re.search(r"forecast|predict|estimate|expect|will (we|our|the)|next (month|week|\d+)", text):
+        return _answer_forecast(dataset, text)
+    if re.search(r"unusual|anomal|outlier|spike|strange|abnormal", text):
+        return _answer_unusual(dataset, text)
 
     period, period_text = find_period(text, dataset.span)
     if period_text:
@@ -337,6 +344,52 @@ def _answer_comparison(dataset, text, arguments, kpi, assumptions):
         "a promotion or missing stock."
     )
     return answer, [result], assumptions
+
+
+def _find_forecast_kpi(text: str) -> tuple[str, list[str]]:
+    kpi = next((k for k, words in KPI_WORDS if re.search(words, text)), None)
+    if kpi is None:
+        return "revenue", ["No measure was named, so this is about net revenue."]
+    if kpi not in FORECAST_KPIS:
+        raise ToolError(f"{KPI_NAMES[kpi]} is not available for this kind of question.")
+    return kpi, []
+
+
+def _answer_forecast(dataset, text):
+    kpi, assumptions = _find_forecast_kpi(text)
+    match = re.search(r"next (\d+)", text)
+    ahead = int(match[1]) if match else 1
+    step = "day" if "day" in text else "week" if "week" in text else "month"
+    if not match and "month" not in text and "week" not in text:
+        ahead = 3 if step == "month" else 7
+        assumptions.append(f"No period was named, so the next {ahead} {step}s are estimated.")
+    result = run_tool(dataset, "get_forecast", {"kpi": kpi, "step": step, "periods_ahead": ahead})
+    show = lambda value: format_kpi(value, kpi, dataset.currency)  # noqa: E731
+    lines = [
+        f"- **{row['period']:%d %b %Y}**: {show(row['forecast'])} "
+        f"(likely between {show(row['low'])} and {show(row['high'])})"
+        for row in result.table.head(12).to_dict("records")
+    ]
+    text = f"**Estimate** of {KPI_NAMES[kpi].lower()} per {step}:\n\n" + "\n".join(lines)
+    error = result.values["average_error_in_test"]
+    text += f"\n\nIn a test on past data, this method was off by {show(error)} per {step} on average."
+    return text, [result], assumptions
+
+
+def _answer_unusual(dataset, text):
+    kpi, assumptions = _find_forecast_kpi(text)
+    step = "week" if "week" in text else "month" if "month" in text else "day"
+    result = run_tool(dataset, "get_unusual_periods", {"kpi": kpi, "step": step})
+    if result.table is None:
+        return f"No {step} stands out from the {step}s around it.", [result], assumptions
+    lines = [
+        f"1. **{row['period']:%d %b %Y}** ({row['kind'].lower()}): "
+        f"{format_kpi(row['value'], kpi, dataset.currency)}, {row['reason']}"
+        for row in result.table.head(5).to_dict("records")
+    ]
+    intro = f"{result.values['found']} of {result.values['checked']} {step}s stand out"
+    intro += " (the five most unusual):" if result.values["found"] > 5 else ":"
+    return f"{intro}\n\n" + "\n".join(lines), [result], assumptions
 
 
 def _answer_segments(dataset):

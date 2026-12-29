@@ -12,7 +12,7 @@ from typing import Any
 
 import pandas as pd
 
-from src import business, customers, insights, kpis
+from src import anomalies, business, customers, forecasting, insights, kpis
 from src.column_roles import ColumnRoles
 
 MAX_ROWS = 25  # The most rows of one result that are sent to a model.
@@ -25,6 +25,8 @@ KPI_NAMES: dict[str, str] = {
     "units_sold": "Units sold", "cost": "Cost", "gross_profit": "Gross profit",
     "gross_margin": "Gross margin",
 }  # fmt: skip
+# Totals that make sense to forecast; averages and rates do not add up.
+FORECAST_KPIS = ("revenue", "orders", "units_sold", "customers", "gross_profit")
 MONEY_KPIS = {
     "revenue", "gross_revenue", "returns_value", "average_order_value", "cost",
     "gross_profit",
@@ -413,6 +415,49 @@ def get_findings(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
     )  # fmt: skip
 
 
+def get_forecast(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
+    kpi = _read_choice(arguments.get("kpi"), FORECAST_KPIS, "kpi")
+    _check_kpi(dataset, kpi)
+    step = _read_choice(arguments.get("step"), ("day", "week", "month"), "step")
+    ahead = arguments.get("periods_ahead")
+    if isinstance(ahead, bool) or not isinstance(ahead, int):
+        raise ToolError("periods_ahead must be a whole number.")
+    if dataset.span is None:
+        raise ToolError("This dataset has no date column, so forecasts are not available.")
+    history, notes = forecasting.get_history(dataset.data, kpi, step, *dataset.span)
+    try:
+        forecast = forecasting.make_forecast(history, step, ahead)
+    except forecasting.ForecastError as error:
+        raise ToolError(str(error)) from error
+    test = forecast.final_test
+    values = {"method": forecast.method, "total_forecast": _to_json(forecast.future["forecast"].sum()),
+              "average_error_in_test": _to_json(test.mae),
+              "average_error_percent": _to_json(test.mape)}  # fmt: skip
+    return ToolResult(
+        "get_forecast", arguments, f"Estimate of {KPI_NAMES[kpi].lower()} for the next {ahead} {step}s",
+        f"Method: {forecast.method.lower()}. {forecast.reason} The range covers about 80% of cases",
+        values, forecast.future, ("line", "period", "forecast"),
+        ("These are estimates based on past values only.", *notes, *forecast.notes),
+    )  # fmt: skip
+
+
+def get_unusual_periods(dataset: Dataset, arguments: dict[str, Any]) -> ToolResult:
+    kpi = _read_choice(arguments.get("kpi"), FORECAST_KPIS, "kpi")
+    _check_kpi(dataset, kpi)
+    step = _read_choice(arguments.get("step"), ("day", "week", "month"), "step")
+    if dataset.span is None:
+        raise ToolError("This dataset has no date column, so periods are not available.")
+    history, notes = forecasting.get_history(dataset.data, kpi, step, *dataset.span)
+    found = anomalies.find_unusual_periods(history, step)
+    return ToolResult(
+        "get_unusual_periods", arguments, f"Unusual {step}s of {KPI_NAMES[kpi].lower()}",
+        "Compared with the median of the periods around it (robust z-score above 3.5)",
+        {"found": len(found), "checked": len(history)},
+        found.drop(columns=["score"]) if len(found) else None, None, tuple(notes),
+        text_limit=300,
+    )  # fmt: skip
+
+
 # --------------------------------------------------------------------------
 # Descriptions for the model
 # --------------------------------------------------------------------------
@@ -475,6 +520,20 @@ TOOLS: dict[str, Tool] = {
     "get_customer_segments": Tool(
         "RFM customer segments, such as Champions and At risk.", _PERIOD,
         get_customer_segments,
+    ),
+    "get_forecast": Tool(
+        "Estimate one KPI for the coming periods, with a range and the error of the method "
+        "on past data. Always call the result an estimate.",
+        {"kpi": {"type": "string", "enum": list(FORECAST_KPIS)},
+         "step": {"type": "string", "enum": ["day", "week", "month"]},
+         "periods_ahead": {"type": "integer", "description": "1 to 12"}},
+        get_forecast,
+    ),
+    "get_unusual_periods": Tool(
+        "Spikes and drops of one KPI, with the usual value and a reason for each.",
+        {"kpi": {"type": "string", "enum": list(FORECAST_KPIS)},
+         "step": {"type": "string", "enum": ["day", "week", "month"]}},
+        get_unusual_periods,
     ),
     "get_findings": Tool(
         "Risks, opportunities and facts found by fixed rules. Use it for questions about "

@@ -15,7 +15,8 @@ from src import ai_claude, ai_tools, kpis
 from src.ai_analyst import answer_question, build_dataset_context, is_ai_configured
 from src.ai_checks import find_unsupported_numbers
 from src.ai_tools import Dataset, ToolError, run_tool
-from src.column_roles import ColumnRoles
+from src.column_roles import ColumnRoles, build_roles, suggest_roles
+from src.sample_data import make_sample_data
 
 ROLES = ColumnRoles(
     date="Date", amount=("Sales_AED",), order="Order", customer="Client", product="Item",
@@ -155,6 +156,17 @@ class OfflineTests(unittest.TestCase):
             answer = self.ask(question)
             self.assertFalse(answer.is_answered, question)
             self.assertEqual(answer.results, [])
+
+    def test_forecast_and_unusual_days(self):
+        df = make_sample_data()
+        roles = build_roles({r: s.columns for r, s in suggest_roles(df).items()})
+        dataset = Dataset("s", df, kpis.prepare_data(df, roles, "AED"), roles, "AED")
+        answer = self.ask("What revenue can we expect in the next 3 months?", dataset)
+        self.assertIn("**Estimate**", answer.text)
+        self.assertEqual(len(answer.results[0].table), 3)
+        self.assertIn("12 May 2025", self.ask("Were there unusual days?", dataset).text)
+        self.assertFalse(self.ask("Forecast our revenue").is_answered)  # Too little history.
+        self.assertFalse(self.ask("Forecast our margin", dataset).is_answered)
 
     def test_without_dates(self):
         dataset = make_dataset(ColumnRoles(amount=("Sales_AED",)))

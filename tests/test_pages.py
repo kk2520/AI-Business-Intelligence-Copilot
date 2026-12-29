@@ -258,6 +258,33 @@ class DatabasePageTests(PageTestCase):
         self.assertIn("could not be reached", self.app.error[0].value)
 
 
+class ForecastingTests(PageTestCase):
+    def test_all_tabs_with_the_sample(self):
+        self.widget("button", "Try the sample data").click().run()
+        self.go_to("Forecasting")
+        self.assertIn("an estimate, not a promise", self.text())
+        self.assertIn("Estimate, next 3 months", self.cards())
+        self.set("selectbox", "Measure", "orders")
+        self.set("selectbox", "Step", "quarter")
+        self.app.session_state["forecast_tab"] = "Unusual values"
+        self.app.run()
+        self.set("selectbox", "Step", "day")
+        # The sample contains a promotion on 12 to 14 May 2025.
+        starts = self.app.dataframe[0].value["Start"].astype("str").tolist()
+        self.assertIn("2025-05-12", starts)
+        self.app.session_state["forecast_tab"] = "Statistics"
+        self.app.run()
+        self.check_no_crash()
+        self.assertIn("do not prove", self.text())
+
+    def test_little_data_is_explained(self):
+        self.open("Forecasting")
+        self.assertIn("needs at least", self.text())
+        self.app.session_state["forecast_tab"] = "Unusual values"
+        self.app.run()
+        self.check_no_crash()
+
+
 class SqlCopilotTests(PageTestCase):
     def setUp(self):
         patcher = mock.patch("src.ai_analyst.is_ai_configured", return_value=False)

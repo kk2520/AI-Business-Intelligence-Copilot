@@ -448,8 +448,10 @@ def calculate_breakdown(
 
 Preset = Literal["all", "last_30_days", "last_month", "last_year"]
 ComparisonMode = Literal["previous", "last_year"]
-Grain = Literal["day", "month", "quarter", "year"]
-_GRAIN_CODES: dict[Grain, str] = {"day": "D", "month": "M", "quarter": "Q", "year": "Y"}
+Grain = Literal["day", "week", "month", "quarter", "year"]
+_GRAIN_CODES: dict[Grain, str] = {
+    "day": "D", "week": "W", "month": "M", "quarter": "Q", "year": "Y",
+}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -529,9 +531,11 @@ def compare(current: float | None, previous: float | None) -> Change | None:
 
 
 def count_periods(start: date, end: date, grain: Grain) -> int:
-    """Return how many days, months, quarters or years a range touches."""
+    """Return how many days, weeks, months, quarters or years a range touches."""
     if grain == "day":
         return (end - start).days + 1
+    if grain == "week":
+        return ((end - start).days + start.weekday()) // 7 + 1
     years = end.year - start.year
     if grain == "quarter":
         return 4 * years + (end.month - 1) // 3 - (start.month - 1) // 3 + 1
@@ -544,6 +548,9 @@ def get_period_starts(dates: pd.Series, grain: Grain) -> pd.Series:
         months = dates.dt.month - 1
         starts = get_period_starts(dates, "month").to_numpy().astype("datetime64[M]")
         starts = starts - (months % 3).fillna(0).astype("int64").to_numpy()
+    elif grain == "week":  # NumPy weeks start on Thursday; these start on Monday.
+        days = dates.to_numpy().astype("datetime64[D]")
+        starts = days - dates.dt.day_of_week.fillna(0).astype("int64").to_numpy()
     else:
         starts = dates.to_numpy().astype(f"datetime64[{_GRAIN_CODES[grain]}]")
     return pd.Series(starts.astype("datetime64[s]"), index=dates.index)

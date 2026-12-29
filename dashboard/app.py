@@ -27,6 +27,7 @@ from dashboard.chart_style import (  # noqa: E402
 from dashboard.business_view import show_business  # noqa: E402
 from dashboard.copilot_view import show_copilot  # noqa: E402
 from dashboard.customer_view import show_customers  # noqa: E402
+from dashboard.forecast_view import show_forecasting  # noqa: E402
 from dashboard.kpi_view import show_dashboard  # noqa: E402
 from dashboard.database_view import show_database  # noqa: E402
 from dashboard.selection import Source, use_stored_dataset  # noqa: E402
@@ -49,6 +50,7 @@ DATA_PAGE = "Data and dashboard"
 ANALYSIS_PAGES = {
     "Business analytics": show_business,
     "Customer analytics": show_customers,
+    "Forecasting": show_forecasting,
     "AI Copilot": show_copilot,
 }
 # Pages that also work without a dataset.
