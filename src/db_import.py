@@ -91,7 +91,9 @@ def suggest_table_name(name: str) -> str:
 
 
 def _clean_name(name: str, fallback: str) -> str:
-    cleaned = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_") or fallback
+    # "InvoiceDate" becomes "invoice_date", which stays recognisable as a date.
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(name)).lower()
+    cleaned = re.sub(r"[^a-z0-9]+", "_", words).strip("_") or fallback
     if cleaned[0].isdigit() or cleaned in _RESERVED:
         cleaned = f"c_{cleaned}"
     return cleaned
@@ -303,13 +305,13 @@ def _insert_rows(engine, table, df, on_progress) -> None:
     with engine.begin() as connection:
         for first in range(0, len(df), CHUNK_ROWS):
             part = df.iloc[first : first + CHUNK_ROWS]
-            columns = [_to_sql_values(part.iloc[:, i]) for i in range(len(names))]
+            columns = [to_sql_values(part.iloc[:, i]) for i in range(len(names))]
             connection.execute(insert(table), [dict(zip(names, row)) for row in zip(*columns)])
             if on_progress:
                 on_progress(first + len(part))
 
 
-def _to_sql_values(series: pd.Series) -> list:
+def to_sql_values(series: pd.Series) -> list:
     """Return plain Python values, with None for everything that is missing."""
     if isinstance(series.dtype, pd.DatetimeTZDtype):
         series = series.dt.tz_convert("UTC").dt.tz_localize(None)

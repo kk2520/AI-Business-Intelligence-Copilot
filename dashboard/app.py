@@ -30,6 +30,7 @@ from dashboard.customer_view import show_customers  # noqa: E402
 from dashboard.kpi_view import show_dashboard  # noqa: E402
 from dashboard.database_view import show_database  # noqa: E402
 from dashboard.selection import Source, use_stored_dataset  # noqa: E402
+from dashboard.sql_view import show_sql_copilot  # noqa: E402
 from src import (  # noqa: E402
     analytics,
     column_roles,
@@ -52,6 +53,7 @@ ANALYSIS_PAGES = {
 }
 # Pages that also work without a dataset.
 OTHER_PAGES = {
+    "SQL Copilot": show_sql_copilot,
     "Database": show_database,
 }
 

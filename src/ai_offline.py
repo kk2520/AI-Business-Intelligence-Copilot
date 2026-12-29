@@ -25,7 +25,7 @@ EXAMPLES = (
     "What should the business focus on next month?",
 )
 # The first match wins, so the more specific names come first.
-_KPI_WORDS = [
+KPI_WORDS = [
     ("average_order_value", r"average order|order value|\baov\b|basket"),
     ("gross_margin", r"margin"),
     ("gross_profit", r"profit"),
@@ -37,6 +37,11 @@ _KPI_WORDS = [
     ("customers", r"how many customers|number of customers|customer count"),
     ("orders", r"\borders?\b|transactions|invoices"),
 ]
+RANKING_WORDS = (
+    r"\btop\b|most|highest|best|largest|biggest|worst|lowest|least|weakest|which|who|"
+    r"\bby\b|\bper\b|rank"
+)
+LOWEST_WORDS = r"worst|lowest|least|weakest|bottom"
 _DIMENSION_WORDS = [
     ("customer", r"customers?|clients?|buyers?"),
     ("country", r"country|countries|markets?|regions?"),
@@ -47,7 +52,26 @@ _NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
     "eight": 8, "nine": 9, "ten": 10,
 }  # fmt: skip
+# Real data can hold a product called "show" or "sold". In a question, these words are
+# far more likely to be ordinary language than a name.
+_QUESTION_WORDS = set(
+    "show list give tell find found get compare total sum average mean count number value "
+    "values sales sale sold sell revenue profit margin cost costs price order orders return "
+    "returns returned refund customer customers client product products item items category "
+    "country countries market markets region unit units quantity amount top best worst most "
+    "least highest lowest day daily month monthly quarter quarterly year yearly annual last "
+    "this next previous past first new old all any each every per the and for with from what "
+    "which who why how did does was were has have our trend change missing unknown other "
+    "none test check data report damaged damages lost broken wrong mixed sample samples "
+    "increase decrease growth fall drop rise".split()
+)
 _MONTHS = {name.lower(): n for n, name in enumerate(calendar.month_name) if name}
+# Words that point to a period, whether or not find_period() can read it.
+_PERIOD_WORDS = (
+    r"\b(today|yesterday|weeks?|weekly|weekends?|since|until|between|before|after|"
+    r"(this|current|last|past|previous|next) (\d+ )?(day|month|quarter|year)s?|"
+    rf"(19|20)\d\d|(in|during|for|of) ({'|'.join(_MONTHS)}))\b"
+)
 
 
 class NotUnderstood(Exception):
@@ -75,21 +99,18 @@ def _answer(dataset: Dataset, question: str) -> tuple[str, list[ToolResult], lis
     if re.search(r"segment|loyal|at[- ]risk|churn|win back|\brfm\b", text):
         return _answer_segments(dataset)
 
-    period, period_text = _find_period(text, dataset)
+    period, period_text = find_period(text, dataset.span)
     if period_text:
         assumptions.append(period_text)
-    filters = _find_filters(text, dataset)
+    filters = find_filters(text, get_label_options(dataset))
     if filters:
         named = "; ".join(f"{f['dimension']}: {', '.join(f['values'])}" for f in filters)
         assumptions.append(f"Only rows with {named}.")
     arguments = {"start": period[0], "end": period[1], "filters": filters or None}
 
-    kpi = next((k for k, words in _KPI_WORDS if re.search(words, text)), None)
-    dimension = _find_dimension(text, filters)
-    wants_ranking = re.search(
-        r"\btop\b|most|highest|best|largest|biggest|worst|lowest|least|weakest|which|who|"
-        r"\bby\b|\bper\b|rank", text,
-    )  # fmt: skip
+    kpi = next((k for k, words in KPI_WORDS if re.search(words, text)), None)
+    dimension = find_dimension(text, filters)
+    wants_ranking = re.search(RANKING_WORDS, text)
     if re.search(r"\bwhy\b|compar|versus|\bvs\b|change|"
                  r"(did|has|have).*(increase|decrease|grow|fall|drop|declin)", text):  # fmt: skip
         return _answer_comparison(dataset, text, arguments, kpi or "revenue", assumptions)
@@ -125,10 +146,13 @@ def format_kpi(value: float | None, kpi: str, currency: str | None) -> str:
 # --------------------------------------------------------------------------
 
 
-def _find_period(text: str, dataset: Dataset) -> tuple[tuple[str | None, str | None], str]:
+def find_period(
+    text: str, span: tuple[date, date] | None
+) -> tuple[tuple[str | None, str | None], str]:
     """Return ISO dates and a sentence that explains them."""
-    span = dataset.span
     if span is None:
+        if re.search(_PERIOD_WORDS, text):
+            raise NotUnderstood("The question names a period, but there is no date column.")
         return (None, None), ""
     last = span[1]
     note = f" Counted back from the newest date in the data ({last}), not from today."
@@ -148,10 +172,21 @@ def _find_period(text: str, dataset: Dataset) -> tuple[tuple[str | None, str | N
         chosen = (date(last.year, 1, 1), date(last.year, 12, 31))
     elif re.search(r"(last|previous|past) year", text):
         chosen = (date(last.year - 1, 1, 1), date(last.year - 1, 12, 31))
-    elif match := re.search(r"last (\d+) days", text):
+    elif re.search(r"(this|current|last|previous|past) quarter", text):
+        first = date(last.year, 3 * ((last.month - 1) // 3) + 1, 1)
+        chosen = (first, _month_end(first.year, first.month + 2))
+        if not re.search(r"(this|current) quarter", text):
+            chosen = kpis.get_previous_period(*chosen)
+    elif match := re.search(r"(?:last|past) (\d+) days", text):
         chosen = (date.fromordinal(last.toordinal() - int(match[1]) + 1), last)
     elif match := re.search(r"\b(?:in|for|during|of)\s+((?:19|20)\d{2})\b", text):
         chosen, note = (date(int(match[1]), 1, 1), date(int(match[1]), 12, 31)), ""
+    if chosen is None and re.search(_PERIOD_WORDS, text):
+        # Using all data instead would answer another question.
+        raise NotUnderstood(
+            "The offline Copilot did not understand the period. It knows, for example, "
+            "'this month', 'last quarter', 'last 30 days', 'in 2025', 'March 2025' and 'Q2 2025'."
+        )
     if chosen is None:
         return (None, None), f"No period was named, so all data is used ({span[0]} to {last})."
     return (
@@ -164,16 +199,19 @@ def _month_end(year: int, month: int) -> date:
     return date(year, month, calendar.monthrange(year, month)[1])
 
 
-def _find_filters(text: str, dataset: Dataset) -> list[dict]:
+def get_label_options(dataset: Dataset) -> dict[str, list[str]]:
+    """Return the names of countries, categories and products in the data."""
+    columns = {d: getattr(dataset.roles, d) for d in ("country", "category", "product")}
+    return {d: kpis.get_filter_options(dataset.df[c]) for d, c in columns.items() if c}
+
+
+def find_filters(text: str, options: dict[str, list[str]]) -> list[dict]:
     """Find names of countries, categories and products in the question."""
     filters = []
-    for dimension in ("country", "category", "product"):
-        column = getattr(dataset.roles, dimension)
-        if column is None:
-            continue
+    for dimension, labels in options.items():
         found = [
-            label for label in kpis.get_filter_options(dataset.df[column])
-            if len(label) >= 3 and re.search(rf"(?<!\w){re.escape(label.lower())}(?!\w)", text)
+            label for label in labels
+            if len(label) >= 3 and label.lower() not in _QUESTION_WORDS and re.search(rf"(?<!\w){re.escape(label.lower())}(?!\w)", text)
         ]  # fmt: skip
         # "Home Lamp" should not also select a product called "Lamp".
         found = [f for f in found if not any(f != o and f.lower() in o.lower() for o in found)]
@@ -182,7 +220,7 @@ def _find_filters(text: str, dataset: Dataset) -> list[dict]:
     return filters
 
 
-def _find_dimension(text: str, filters: list[dict]) -> str | None:
+def find_dimension(text: str, filters: list[dict]) -> str | None:
     filtered = {f["dimension"] for f in filters}
     for dimension, words in _DIMENSION_WORDS:
         if dimension not in filtered and re.search(rf"\b(?:{words})", text):
@@ -190,7 +228,7 @@ def _find_dimension(text: str, filters: list[dict]) -> str | None:
     return None
 
 
-def _find_limit(text: str, default: int) -> int:
+def find_limit(text: str, default: int) -> int:
     match = re.search(rf"\b(?:top|best|worst|bottom|the)\s+(\d+|{'|'.join(_NUMBER_WORDS)})\b", text)
     if not match:
         return default
@@ -215,10 +253,10 @@ def _answer_kpi(dataset, arguments, kpi, assumptions):
 
 
 def _answer_ranking(dataset, text, arguments, kpi, dimension, assumptions):
-    is_lowest = re.search(r"worst|lowest|least|weakest|bottom", text)
+    is_lowest = re.search(LOWEST_WORDS, text)
     result = run_tool(
         dataset, "rank_items",
-        arguments | {"dimension": dimension, "kpi": kpi, "limit": _find_limit(text, 5),
+        arguments | {"dimension": dimension, "kpi": kpi, "limit": find_limit(text, 5),
                      "order": "lowest" if is_lowest else "highest"},
     )  # fmt: skip
     lines = []
@@ -321,7 +359,7 @@ def _answer_findings(dataset, text):
     else:
         table = table[table["suggestion"] != ""]
         intro = "Points to consider, based on fixed rules:"
-    limit = _find_limit(text, 5)
+    limit = find_limit(text, 5)
     if table.empty:
         what = "risk" if only_risks else "suggestion"
         return f"No {what} passes the thresholds of the fixed rules.", [result], []

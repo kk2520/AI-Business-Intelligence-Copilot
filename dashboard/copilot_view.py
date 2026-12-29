@@ -14,6 +14,10 @@ from src.ai_tools import KPI_NAMES, MONEY_KPIS, Dataset, ToolResult
 
 DEFAULT_BUDGET = 1.0
 MAX_REQUESTS = 100  # Per session, also when the price of the model is not known.
+WHAT_IS_SENT = (
+    "Your questions, the names of columns, products, categories and countries, and calculated "
+    "summaries are sent to Anthropic. Rows of your data and customer IDs are not."
+)
 HISTORY_LENGTH = 4  # Earlier questions that Claude gets for follow-up questions.
 
 
@@ -56,13 +60,19 @@ def show_copilot(source: Source) -> None:
         with st.spinner("Calculating..."):
             answer = ai_analyst.answer_question(dataset, question, client, history)
         answers.append(answer)
-        if answer.usage:
-            state["ai_requests"] = state.get("ai_requests", 0) + answer.usage.requests
-            state["ai_cost"] = state.get("ai_cost", 0.0) + (answer.usage.cost or 0.0)
+        count_usage(answer.usage)
         st.rerun()
     if answers and st.button("Clear the conversation"):
         state["copilot_answers"] = []
         st.rerun()
+
+
+def count_usage(usage: ai_claude.Usage | None) -> None:
+    """Add the cost of one question to the total of this session."""
+    if usage:
+        state = st.session_state
+        state["ai_requests"] = state.get("ai_requests", 0) + usage.requests
+        state["ai_cost"] = state.get("ai_cost", 0.0) + (usage.cost or 0.0)
 
 
 def get_budget() -> float:
@@ -72,7 +82,7 @@ def get_budget() -> float:
         return DEFAULT_BUDGET
 
 
-def choose_provider():
+def choose_provider(what_is_sent: str = WHAT_IS_SENT):
     """Show the connection status; return a client only if the user agreed to use it."""
     state = st.session_state
     if not ai_analyst.is_ai_configured():
@@ -92,10 +102,8 @@ def choose_provider():
     cost, requests = state.get("ai_cost", 0.0), state.get("ai_requests", 0)
     budget = get_budget()
     st.caption(
-        f"**Claude is on** ({ai_claude.get_model()}). Your questions, the names of columns, "
-        "products, categories and countries, and calculated summaries are sent to "
-        "Anthropic. Rows of your data and customer IDs are not. Usage is billed to your "
-        f"API account: about ${cost:.3f} of the ${budget:.2f} session limit so far, in "
+        f"**Claude is on** ({ai_claude.get_model()}). {what_is_sent} Usage is billed to your "
+        f"API account: about \\${cost:.3f} of the \\${budget:.2f} session limit so far, in "
         f"{requests} requests. This is an estimate; the Claude Console has the exact cost."
     )
     if cost >= budget or requests >= MAX_REQUESTS:

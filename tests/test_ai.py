@@ -141,8 +141,17 @@ class OfflineTests(unittest.TestCase):
         self.assertIn("**Jam**: AED 200.00", answer.text)
         self.assertNotIn("Lamp", answer.text)
 
+    def test_products_named_like_ordinary_words_are_not_filters(self):
+        # The public retail dataset really has a product called "show".
+        dataset = make_dataset()
+        df = dataset.df.assign(Item=["show", "sold", "Lamp"])
+        dataset = Dataset("t", df, kpis.prepare_data(df, ROLES, "AED"), ROLES, "AED")
+        self.assertIn("AED 400.00", self.ask("Show total revenue sold", dataset).text)
+        self.assertIn("AED 100.00", self.ask("Show total revenue of the lamp", dataset).text)
+
     def test_unknown_or_impossible_questions_are_not_guessed(self):
-        for question in ["How is the weather?", "", "Tell me a joke", "What is our margin?"]:
+        for question in ["How is the weather?", "", "Tell me a joke", "What is our margin?",
+                         "revenue last week", "sales since March", "orders last 3 months"]:  # fmt: skip
             answer = self.ask(question)
             self.assertFalse(answer.is_answered, question)
             self.assertEqual(answer.results, [])

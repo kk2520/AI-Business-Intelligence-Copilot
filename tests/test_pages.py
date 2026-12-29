@@ -258,6 +258,51 @@ class DatabasePageTests(PageTestCase):
         self.assertIn("could not be reached", self.app.error[0].value)
 
 
+class SqlCopilotTests(PageTestCase):
+    def setUp(self):
+        patcher = mock.patch("src.ai_analyst.is_ai_configured", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def ask(self, question):
+        self.widget("text_input", "Your question").set_value(question)
+        self.widget("button", "Write SQL").click().run()
+        self.check_no_crash()
+
+    def test_write_review_and_run(self):
+        self.go_to("SQL Copilot")
+        self.assertIn("Open a dataset, or connect", self.text())
+        self.go_to("Data and dashboard")
+        self.open("SQL Copilot")
+        self.ask("yearly revenue")
+        self.assertIn("GROUP BY", self.app.text_area[0].value)
+        self.assertFalse(self.app.dataframe[1:])  # Nothing ran yet, only the schema is shown.
+        self.widget("button", "Run").click().run()
+        self.check_no_crash()
+        self.assertEqual(self.app.dataframe[-1].value["revenue"].tolist(), [400, 100])
+        self.assertIn("highest revenue is 400", self.text())
+
+    def test_unsafe_sql_has_no_run_button(self):
+        self.open("SQL Copilot")
+        self.app.text_area[0].set_value("DROP TABLE dataset").run()
+        self.check_no_crash()
+        self.assertIn("cannot run", self.app.error[0].value)
+        self.assertNotIn("Run", [b.label for b in self.app.button])
+        self.app.text_area[0].set_value("SELECT nope FROM dataset").run()
+        self.widget("button", "Run").click().run()
+        self.check_no_crash()
+        self.assertIn("no such column", self.app.error[0].value)
+
+    def test_result_becomes_a_dataset(self):
+        self.open("SQL Copilot")
+        self.app.text_area[0].set_value("SELECT product, sales FROM dataset").run()
+        self.widget("button", "Run").click().run()
+        self.widget("button", "Analyse this result as a dataset").click().run()
+        self.check_no_crash()
+        self.assertIn("Using: SQL result", self.text())
+
+
 class CardTests(unittest.TestCase):
     def test_amounts_with_a_currency_are_shortened(self):
         for value, shown in [

@@ -145,7 +145,7 @@ def answer_with_claude(
     usage = Usage(model)
 
     for _ in range(MAX_ROUNDS):
-        response = _send(client, model, messages)
+        response = send(client, model, messages, SYSTEM_PROMPT, get_tool_definitions())
         usage = usage.add(response.usage)
         if response.stop_reason == "end_turn":
             text = "\n\n".join(b.text for b in response.content if b.type == "text").strip()
@@ -153,7 +153,7 @@ def answer_with_claude(
                 raise ProviderError("Claude returned an empty answer.")
             return text, results, usage
         if response.stop_reason != "tool_use":
-            raise ProviderError(_explain_stop(response.stop_reason))
+            raise ProviderError(explain_stop(response.stop_reason))
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": _run_calls(dataset, response, results)})
     raise ProviderError("Claude needed too many steps. Ask a more specific question.")
@@ -175,17 +175,28 @@ def _run_calls(dataset: Dataset, response: Any, results: list[ToolResult]) -> li
     return outputs
 
 
-def _send(client: Any, model: str, messages: list[dict]) -> Any:
+def send(
+    client: Any, model: str, messages: list[dict], system: str,
+    tools: list[dict] = (), schema: dict | None = None,
+) -> Any:
+    """Send one request and turn every failure into a ProviderError.
+
+    Args:
+        schema: A JSON schema that the answer must follow.
+    """
     import anthropic
 
+    output: dict[str, Any] = {"effort": "medium"}
+    if schema:
+        output["format"] = {"type": "json_schema", "schema": schema}
     try:
         return client.beta.messages.create(
             model=model,
             max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
-            tools=get_tool_definitions(),
+            system=system,
+            tools=list(tools),
             messages=messages,
-            output_config={"effort": "medium"},
+            output_config=output,
             cache_control={"type": "ephemeral"},
             # If a safety filter declines by mistake, the API retries on another model.
             fallbacks="default",
@@ -206,7 +217,7 @@ def _send(client: Any, model: str, messages: list[dict]) -> Any:
         raise ProviderError("Claude could not be reached. Check the connection.") from error
 
 
-def _explain_stop(reason: str) -> str:
+def explain_stop(reason: str) -> str:
     if reason == "refusal":
         return "Claude declined to answer this question."
     if reason == "max_tokens":
