@@ -38,7 +38,8 @@ def find_unusual_periods(history: pd.DataFrame, grain: kpis.Grain) -> pd.DataFra
     """
     table = history.reset_index(drop=True).copy()
     columns = ["period", "value", "expected", "change", "score", "kind", "reason"]
-    if len(table) < 8:
+    # When most periods are empty, "usual" is zero and every sale would stand out.
+    if len(table) < 8 or (table["value"] != 0).mean() < 0.5:
         return pd.DataFrame(columns=columns)
     if grain == "day":
         groups = table["period"].dt.day_of_week

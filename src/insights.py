@@ -126,8 +126,8 @@ def _check_returns(data, currency) -> list[Insight]:
     )
     if returns.returned_orders and returns.order_rate is not None:
         text += (
-            f" {returns.returned_orders:,} orders ({returns.order_rate:.1%}) "
-            "have a negative total."
+            f" {returns.returned_orders:,} of the orders ({returns.order_rate:.1%}) "
+            "came back, which means a negative total."
         )
     is_high = returns.value_rate >= HIGH_RETURN_RATE
     return [

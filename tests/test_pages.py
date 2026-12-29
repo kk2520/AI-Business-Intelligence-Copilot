@@ -285,6 +285,27 @@ class ForecastingTests(PageTestCase):
         self.check_no_crash()
 
 
+class ReportPageTests(PageTestCase):
+    def test_create_and_change(self):
+        self.widget("button", "Try the sample data").click().run()
+        self.go_to("Executive reports")
+        self.assertFalse(self.app.get("download_button"))
+        self.widget("button", "Create report").click().run()
+        self.check_no_crash()
+        self.assertEqual(len(self.app.get("download_button")), 2)
+        self.assertIn("Net revenue was AED 1,649,631", self.text())
+        # A report never stays on the page with settings it was not made for.
+        self.widget("text_input", "Title").set_value("Other").run()
+        self.assertFalse(self.app.get("download_button"))
+        self.assertIn("Create the report again", self.text())
+
+    def test_small_file(self):
+        self.open("Executive reports")
+        self.widget("button", "Create report").click().run()
+        self.check_no_crash()
+        self.assertIn("A forecast needs at least 6 months with activity", self.text())
+
+
 class SqlCopilotTests(PageTestCase):
     def setUp(self):
         patcher = mock.patch("src.ai_analyst.is_ai_configured", return_value=False)

@@ -11,3 +11,4 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 6 Database | Done on `feature/database`; checked on a temporary MySQL 8.0 server |
 | 7 SQL Copilot | Done on `feature/sql-copilot`; checked on SQLite and the temporary MySQL server |
 | 8 Forecasting, anomalies, statistics | Done on `feature/forecasting` |
+| 9 Executive reports | Done on `feature/reports`; PDF rendered by Windows, workbook opened in Excel |

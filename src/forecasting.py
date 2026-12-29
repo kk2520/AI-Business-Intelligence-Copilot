@@ -233,8 +233,8 @@ def make_forecast(history: pd.DataFrame, grain: kpis.Grain, horizon: int) -> For
     first = pd.Period(history["period"].iloc[-1], freq=code) + 1
     periods = pd.period_range(first, periods=horizon, freq=code).start_time
     reason = (
-        f"There is only enough history for {comparison['tests'].iloc[0]} earlier "
-        "test forecasts, so the simple baseline is used."
+        f"There is only enough history for {comparison['tests'].iloc[0]} test "
+        "forecast(s) before the final test, so the simple baseline is used."
         if comparison["tests"].iloc[0] < MIN_TESTS
         else "No other method reduced the error of the baseline by at least 5%."
         if chosen == baseline
