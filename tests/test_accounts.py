@@ -189,6 +189,24 @@ class ConfigurationTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"APP_AUTH_ENABLED": value}):
                 self.assertEqual(accounts.is_enabled(), expected, value)
 
+    @mock.patch("src.accounts.load_dotenv")
+    def test_production_is_strict(self, _):
+        with mock.patch.dict(
+            os.environ, {"APP_ENV": "production", "APP_AUTH_ENABLED": "false", "APP_DATABASE_URL": ""}
+        ):
+            self.assertTrue(accounts.is_enabled())
+            for url, words in [(None, "must be set"), ("nonsense", "not valid"),
+                               ("mysql+pymysql://u:secret@db.example.com/x", "ssl_ca")]:  # fmt: skip
+                with self.assertRaisesRegex(AccountError, words) as caught:
+                    accounts.create_app_engine(url)
+                self.assertNotIn("secret", str(caught.exception))
+            accounts.create_app_engine("sqlite://").dispose()
+
+    def test_tls_options_reach_the_driver(self):
+        url = accounts.make_url("mysql+pymysql://u:p@db.example.com/x?ssl_ca=/a.crt&ssl_check_hostname=true")
+        _, options = url.get_dialect()().create_connect_args(url)
+        self.assertEqual(options["ssl"], {"ca": "/a.crt", "check_hostname": True})
+
     def test_unusable_database(self):
         for url in ["nonsense", "sqlite:///Z:/no/such/folder/x.db"]:
             with self.assertRaisesRegex(AccountError, "could not be opened"):

@@ -446,6 +446,20 @@ class AccountPageTests(PageTestCase):
         self.assertTrue(self.app.radio)
 
 
+class QualityReportTests(PageTestCase):
+    def test_problems_and_history(self):
+        self.widget("button", "Try the sample data").click().run()
+        self.app.session_state["open_tab"] = "Data quality"
+        self.app.run()
+        self.check_no_crash()
+        self.assertIn("None. This is the data as it was loaded", self.text())
+        self.widget("button", "Clean data").click().run()
+        self.check_no_crash()
+        self.assertIn("1. ", " ".join(t.value for t in self.app.get("text")))
+        names = [b.proto.label for b in self.app.get("download_button")]
+        self.assertIn("Download quality report", names)
+
+
 class SettingsTests(PageTestCase):
     def test_status_shows_no_secrets(self):
         with mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "sk-very-secret"}):

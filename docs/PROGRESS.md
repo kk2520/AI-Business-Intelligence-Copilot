@@ -13,3 +13,10 @@ Checkpoint for the full build (Milestones 4 to 11). Update it after every milest
 | 8 Forecasting, anomalies, statistics | Done on `feature/forecasting` |
 | 9 Executive reports | Done on `feature/reports`; PDF rendered by Windows, workbook opened in Excel |
 | 10 Accounts | Done on `feature/accounts`; checked in Chrome (SQLite) and on the temporary MySQL server |
+| 11 Azure readiness | Prepared on `feature/azure-readiness`; production mode checked locally, no image built, nothing deployed |
+
+All branches are stacked: each one contains the ones before it, so merging
+`feature/azure-readiness` brings in everything. Nothing is pushed.
+
+Open, because it needs the owner: merge into `main`, push, a paid Claude API test, a first
+Azure deployment, and the decisions in section 4 of `CLAUDE.md`.

@@ -42,6 +42,7 @@ from src import (  # noqa: E402
     analytics,
     column_roles,
     data_loader,
+    quality,
     sample_data,
     transformer,
 )
@@ -50,6 +51,7 @@ from src.data_cleaner import (  # noqa: E402
     clean_data,
     standardize_names,
 )
+from src.report_excel import make_excel  # noqa: E402
 
 DATA_PAGE = "Data and dashboard"
 # Pages that analyse the current dataset.
@@ -188,7 +190,7 @@ def main() -> None:
         return
     show_overview(df)
 
-    preview, quality, conversion, cleaning, analysis, dashboard = st.tabs(
+    preview, quality_tab, conversion, cleaning, analysis, dashboard = st.tabs(
         [
             "Preview",
             "Data quality",
@@ -202,8 +204,10 @@ def main() -> None:
     )
     with preview:
         show_preview(df, percentages)
-    with quality:
+    with quality_tab:
         show_data_quality(df)
+        if quality_tab.open:
+            show_quality_report(df)
     with conversion:
         show_conversions(original)
     with cleaning:
@@ -418,6 +422,35 @@ def show_data_quality(df: pd.DataFrame) -> None:
     else:
         st.caption("Every copy is listed, including the first. Showing up to 100 rows.")
         st.dataframe(duplicates.head(100), width="stretch")
+
+
+def show_quality_report(df: pd.DataFrame) -> None:
+    """Show problems and the history of changes, and offer both as a file."""
+    version = get_data_version()
+    if st.session_state.get("quality_report", (None,))[0] != version:
+        # Kept until the data changes, because the checks read every value.
+        with st.spinner("Checking every column..."):
+            issues = quality.find_issues(df)
+            made = quality.build_quality_report(
+                df, st.session_state["dataset_name"], describe_changes(), issues
+            )
+            st.session_state["quality_report"] = (version, issues, make_excel(made))
+    _, issues, excel = st.session_state["quality_report"]
+    st.subheader("Problems to look at")
+    if issues.empty:
+        st.write("No problems found.")
+    else:
+        st.dataframe(issues, width="stretch", hide_index=True)
+        st.caption("These are hints. Nothing is changed until you do it yourself.")
+    st.subheader("Changes since the upload")
+    for number, change in enumerate(describe_changes(), 1):
+        st.text(f"{number}. {change}")  # st.text: column names may contain Markdown.
+    if not describe_changes():
+        st.write("None. This is the data as it was loaded.")
+    st.download_button(
+        "Download quality report", excel, "data_quality_report.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )  # fmt: skip
 
 
 def show_conversions(original: pd.DataFrame) -> None:

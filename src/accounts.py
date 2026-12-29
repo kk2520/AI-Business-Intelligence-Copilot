@@ -21,6 +21,7 @@ from sqlalchemy import (
     Boolean, Column, DateTime, Engine, ForeignKey, Integer, LargeBinary, MetaData, String,
     Table, Text, create_engine, delete, event, func, insert, select, update,
 )  # fmt: skip
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -93,9 +94,19 @@ class User:
         return self.role == "admin"
 
 
-def is_enabled() -> bool:
-    """Return True when users must sign in. An unclear value counts as "on"."""
+def is_production() -> bool:
+    """Return True on a server that other people can reach (APP_ENV=production)."""
     load_dotenv()
+    return os.getenv("APP_ENV", "").strip().lower() == "production"
+
+
+def is_enabled() -> bool:
+    """Return True when users must sign in. An unclear value counts as "on".
+
+    In production, accounts cannot be switched off.
+    """
+    if is_production():
+        return True
     return os.getenv("APP_AUTH_ENABLED", "").strip().lower() not in _OFF
 
 
@@ -107,6 +118,8 @@ def create_app_engine(url: str | None = None) -> Engine:
     """
     load_dotenv()
     url = url or os.getenv("APP_DATABASE_URL")
+    if is_production():
+        _check_production_url(url)
     try:
         if not url:
             folder = ROOT / "data" / "app"
@@ -120,6 +133,19 @@ def create_app_engine(url: str | None = None) -> Engine:
     except (SQLAlchemyError, OSError, ImportError) as error:
         raise AccountError("The app database could not be opened. Check APP_DATABASE_URL.") from error
     return engine
+
+
+def _check_production_url(url: str | None) -> None:
+    if not url:
+        # A file inside a container disappears with every restart.
+        raise AccountError("In production, APP_DATABASE_URL must be set.")
+    try:
+        parts = make_url(url)
+    except SQLAlchemyError as error:
+        raise AccountError("APP_DATABASE_URL is not valid.") from error
+    is_local = parts.host in (None, "localhost", "127.0.0.1")
+    if parts.get_backend_name() == "mysql" and not is_local and "ssl_ca" not in parts.query:
+        raise AccountError("In production, APP_DATABASE_URL needs ssl_ca, so that it is encrypted.")
 
 
 def _now() -> datetime:
