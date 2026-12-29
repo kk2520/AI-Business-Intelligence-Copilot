@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from pandas.api import types
 
-from src.transformer import CURRENCIES
+from src.transformer import CURRENCIES, ID_SUFFIXES, has_id_name, split_words
 
 Role = Literal[
     "date",
@@ -98,7 +98,6 @@ _RULES: dict[Role, _Rule] = {
 }  # fmt: skip
 ROLES: tuple[Role, ...] = tuple(_RULES)
 
-_ID_WORDS = {"id", "no", "nr", "num", "number", "code", "key", "ref", "reference"}
 _KEPT_ORIGINAL = re.compile(r"_original(_\d+)?$", re.IGNORECASE)
 _CURRENCY_SUFFIX = re.compile(
     rf"[\s_(-]+({'|'.join(CURRENCIES)})\)?(?:_\d+)?$", re.IGNORECASE
@@ -157,10 +156,16 @@ def is_whole_number_column(series: pd.Series) -> bool:
     return len(values) > 0 and bool((np.mod(values, 1) == 0).all())
 
 
-def has_identifier_name(column: str) -> bool:
-    """Return True for names such as 'Customer ID' or 'InvoiceNo'."""
-    words = _split_words(column)
-    return bool(words) and (words[-1] in _ID_WORDS or words[0] == "id")
+def get_id_columns(df: pd.DataFrame) -> list[str]:
+    """Return whole-number columns named like an ID, such as 'Customer ID'.
+
+    Adding up or averaging such numbers has no meaning.
+    """
+    return [
+        name
+        for name in df.columns
+        if has_id_name(name) and is_whole_number_column(df[name])
+    ]
 
 
 def _suggest(df: pd.DataFrame, rule: _Rule) -> RoleSuggestion:
@@ -194,14 +199,14 @@ def _score_name(name: str, rule: _Rule) -> int:
     """Rate how well a name fits: 4 exact, 3 descriptive, 2 or 1 partial, 0 no fit."""
     if "%" in name:
         return 0
-    words = _split_words(_CURRENCY_SUFFIX.sub("", name))
+    words = split_words(_CURRENCY_SUFFIX.sub("", name))
     if not words or rule.excluded & set(words):
         return 0
     if " ".join(words) in rule.phrases:
         return 4
 
     # IDs may follow the keyword (Order ID); for text, a name is better than an ID.
-    has_id_word = len(words) > 1 and words[-1] in _ID_WORDS
+    has_id_word = len(words) > 1 and words[-1] in ID_SUFFIXES
     has_name_word = len(words) > 1 and words[-1] == "name"
     if has_id_word or has_name_word:
         if rule.kind not in ("id", "text"):
@@ -216,11 +221,6 @@ def _score_name(name: str, rule: _Rule) -> int:
         # "Customer ID" must beat "Customer", which often holds a name.
         return 5 if rule.kind == "id" else 3
     return 2 if is_exact or not (has_id_word or has_name_word) else 1
-
-
-def _split_words(name: str) -> list[str]:
-    """Split 'OrderDate', 'order_date' and 'Order Date' into the same words."""
-    return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", name)]
 
 
 def _has_kind(series: pd.Series, kind: Kind) -> bool:

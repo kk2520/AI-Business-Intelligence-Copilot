@@ -245,6 +245,8 @@ needed.
 - The Dashboard tab only runs while it is open (`st.tabs(on_change="rerun")`). Its
   widgets use `persist_state="page"`, or closing the tab would clear the filters.
 - The Dashboard is a fragment: its widgets do not re-run the other tabs.
+- Words that mark an ID are defined once, in `transformer.py` (`ID_SUFFIXES` and
+  `_ID_LAST_WORDS`).
 - `st.cache_data` is shared by all sessions of the server. Review this before
   going multi-user.
 - Pandas 3 gives text columns the `str` type, not `object`.
@@ -277,8 +279,9 @@ needed.
 - Use parameterised queries. Never build SQL from user input with string
   formatting.
 - Treat uploads as untrusted. Never execute their contents.
-- Run locally with `--server.address localhost`; by default Streamlit also accepts
-  connections from the local network.
+- Run with `python -m streamlit run dashboard/app.py --server.address localhost`
+  after `conda activate bi-copilot`. A plain `streamlit` can start another Python,
+  and without the address Streamlit also accepts connections from the local network.
 - Before every commit, review the staged files for secrets and datasets.
 
 ### Data privacy
@@ -356,7 +359,10 @@ Completed:
 - Daily, monthly and yearly trends, and a top 10 by category; incomplete periods marked
 - One currency at a time for money; notes on returns, missing amounts, undated rows,
   cleaning effects and order totals repeated on every line
-- 145 passing tests covering loading, transformation, cleaning, analytics, column roles,
+- Analytics leaves out numeric IDs unless the user includes them, and its histogram
+  hides extreme values unless asked
+- A clear message when the app runs on a Streamlit version that is too old
+- 157 passing tests covering loading, transformation, cleaning, analytics, column roles,
   KPIs and the dashboard
 
 Prepared but not usable yet:
@@ -373,7 +379,8 @@ Known limitations:
 - In Excel, zeros or currencies that exist only in the cell formatting are not
   visible to the app.
 - The text `NA` is read as missing.
-- Numeric codes and years count as metrics until the user converts them to text.
+- Numeric codes without an ID-like name, and years, count as metrics until the user
+  converts them to text.
 - Excel percentage cells load as plain fractions, so they are not displayed as
   percentages; only columns converted in the app are.
 - Averages of percentages are not weighted, and their sums have no business meaning.
@@ -384,6 +391,8 @@ Known limitations:
   takes several seconds once per upload.
 - Grouping needs a non-numeric column with 50 or fewer distinct values, so a
   numeric year cannot be used.
+- An invoice column with codes longer than one letter (`INV1002` next to `1001`) is still
+  flagged as numeric text, because `GBP1002` looks the same.
 - Column names are recognised in English only; other columns can be chosen by hand.
   Hand-made choices are lost when cleaning renames the column.
 - A comparison needs data for the whole earlier period. If a shop had no sales on the

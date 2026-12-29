@@ -25,7 +25,7 @@ from dashboard.chart_style import (  # noqa: E402
     get_label_formats,
 )
 from dashboard.kpi_view import show_dashboard  # noqa: E402
-from src import analytics, data_loader, transformer  # noqa: E402
+from src import analytics, column_roles, data_loader, transformer  # noqa: E402
 from src.data_cleaner import (  # noqa: E402
     CleaningOptions,
     clean_data,
@@ -33,6 +33,8 @@ from src.data_cleaner import (  # noqa: E402
 )
 
 MAX_CATEGORIES_SHOWN = 10
+# The oldest version with the options this app uses; see requirements.txt.
+MIN_STREAMLIT = (1, 69)
 
 MISSING_VALUE_CHOICES = {
     "Keep them": "keep",
@@ -105,6 +107,9 @@ def main() -> None:
     )
     st.title("AI Business Intelligence Copilot")
     st.caption("Upload a business dataset to check its quality, prepare it and explore it.")
+    if not is_streamlit_supported(st.__version__):
+        show_environment_help()
+        return
 
     try:
         original = load_dataset_from_sidebar()
@@ -158,6 +163,29 @@ def main() -> None:
                 data_version=get_data_version(),
                 cleaning_report=st.session_state.get("cleaning_report", []),
             )
+
+
+def is_streamlit_supported(version: str) -> bool:
+    major, minor = version.split(".")[:2]
+    return (int(major), int(minor)) >= MIN_STREAMLIT
+
+
+def show_environment_help() -> None:
+    """Explain how to start the app with the right packages."""
+    needed = ".".join(str(number) for number in MIN_STREAMLIT)
+    st.error(
+        f"This app needs Streamlit {needed} or newer, but it is running on "
+        f"{st.__version__}. It was probably started outside its Conda environment."
+    )
+    st.write("Stop the app with Ctrl+C, then run this in the project folder:")
+    st.code(
+        "conda activate bi-copilot\n"
+        "python -m streamlit run dashboard/app.py --server.address localhost",
+        language="powershell",
+    )
+    # The path shows which Python was used by mistake.
+    st.write("The app is currently running on this Python:")
+    st.code(sys.executable, language=None)
 
 
 def get_data_version() -> tuple:
@@ -564,6 +592,11 @@ def show_cleaning(converted: pd.DataFrame) -> None:
         )
 
 
+def quote_name(name: str) -> str:
+    """Backticks stop Markdown in a column name from being interpreted."""
+    return f"`{name.replace('`', chr(39))}`"
+
+
 def show_numeric_text_warning(original: pd.DataFrame) -> None:
     """Name the columns that look numeric but are left out because they are text."""
     converted = st.session_state.get("conversions", {})
@@ -574,8 +607,7 @@ def show_numeric_text_warning(original: pd.DataFrame) -> None:
         if detection.is_numeric_text and detection.column not in converted
     ]
     if columns:
-        # Backticks stop Markdown in a column name from being interpreted.
-        names = ", ".join(f"`{name.replace('`', chr(39))}`" for name in columns)
+        names = ", ".join(quote_name(name) for name in columns)
         st.warning(
             f"These columns look numeric but are stored as text: {names}. "
             "They are not included in the numerical analytics below. To include "
@@ -585,6 +617,7 @@ def show_numeric_text_warning(original: pd.DataFrame) -> None:
 
 
 def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
+    df = df.drop(columns=choose_left_out_ids(df))
     numeric_columns = analytics.get_numeric_columns(df)
     if not numeric_columns:
         st.info("This dataset has no numeric columns to analyse.")
@@ -595,8 +628,9 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
 
     st.subheader("Distribution")
     column = st.selectbox("Numeric column", numeric_columns)
+    values = choose_histogram_values(df[column], column in percentages)
     histogram = px.histogram(
-        df, x=column, nbins=30, color_discrete_sequence=[CHART_COLOR]
+        values, x=column, nbins=30, color_discrete_sequence=[CHART_COLOR]
     )
     histogram.update_layout(yaxis_title="Rows", bargap=0.05)
     if column in percentages:
@@ -609,6 +643,42 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
         st.info("No column with 50 or fewer distinct values is available to group by.")
         return
     show_category_chart(df, category_columns, numeric_columns, percentages)
+
+
+def choose_left_out_ids(df: pd.DataFrame) -> list[str]:
+    """Return the numeric ID columns to leave out; the user can include any of them."""
+    ids = column_roles.get_id_columns(df)
+    if not ids:
+        return []
+    included = st.multiselect(
+        "Include columns that look like identifiers",
+        ids,
+        placeholder="None included",
+        help="Their names suggest IDs, and adding up IDs has no meaning. Include a "
+        "column if it holds real numbers, such as sales in a column called Mobile.",
+        # The dataset is part of the key, so a new file starts with none included.
+        key=f"{st.session_state['dataset_id']}-included-ids",
+    )
+    left_out = [name for name in ids if name not in included]
+    if left_out:
+        names = ", ".join(quote_name(name) for name in left_out)
+        st.caption(f"Left out because they look like identifiers: {names}.")
+    return left_out
+
+
+def choose_histogram_values(series: pd.Series, is_percentage: bool) -> pd.DataFrame:
+    """Leave out extreme values that would squeeze all others into one bar."""
+    limits = analytics.get_typical_range(series)
+    if limits is None or st.toggle("Include extreme values"):
+        return series.to_frame()
+    typical = series[series.between(*limits)]
+    low, high = (f"{v:.1%}" if is_percentage else f"{v:,.10g}" for v in limits)
+    st.caption(
+        f"Showing values from {low} to {high}. {series.count() - len(typical):,} of "
+        f"{series.count():,} values are outside this range; the statistics above "
+        "include them."
+    )
+    return typical.to_frame()
 
 
 def show_numeric_summary(summary: pd.DataFrame, percentages: list[str]) -> None:

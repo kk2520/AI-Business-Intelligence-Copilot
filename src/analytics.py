@@ -75,6 +75,24 @@ def get_numeric_summary(df: pd.DataFrame) -> pd.DataFrame:
     return summary.rename_axis("Column").reset_index()
 
 
+def get_typical_range(series: pd.Series) -> tuple[float, float] | None:
+    """Return the range of the middle 99% of values if outliers hide the rest.
+
+    None means that a chart of all values is readable: the full range is at most
+    three times as wide as the typical range. With 200 values or fewer, nothing is
+    ever treated as an outlier.
+    """
+    values = series.dropna()
+    if values.empty:
+        return None
+    low = values.quantile(0.005, interpolation="lower")
+    high = values.quantile(0.995, interpolation="higher")
+    full_width = values.max() - values.min()
+    if low == high or full_width <= 3 * (high - low):
+        return None
+    return float(low), float(high)
+
+
 def aggregate_by_category(
     df: pd.DataFrame, category: str, metric: str, aggregation: Aggregation
 ) -> pd.DataFrame:

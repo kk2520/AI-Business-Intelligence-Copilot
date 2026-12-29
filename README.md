@@ -37,8 +37,12 @@ pip install -r requirements.txt
 From the project root:
 
 ```powershell
-streamlit run dashboard/app.py
+conda activate bi-copilot
+python -m streamlit run dashboard/app.py --server.address localhost
 ```
+
+Activate the environment in every new terminal. `python -m` makes sure that Streamlit
+runs from it and not from another Python installation with older packages.
 
 Then open http://localhost:8501.
 

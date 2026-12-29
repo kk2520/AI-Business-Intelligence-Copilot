@@ -351,14 +351,8 @@ def choose_metric(
     default = None
     if all(kpis.get_missing_requirement(roles, key) for key in KPI_LABELS):
         # Without any sales columns, start with a number that is not an ID.
-        default = next(
-            (
-                position
-                for position, column in enumerate(columns)
-                if not column_roles.has_identifier_name(column)
-            ),
-            None,
-        )
+        ids = column_roles.get_id_columns(df)
+        default = next((i for i, name in enumerate(columns) if name not in ids), None)
     left, right, _ = st.columns(3)
     metric = left.selectbox(
         "Other metric",
