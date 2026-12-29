@@ -3,6 +3,7 @@
 import io
 import os
 import re
+import sys
 import unittest
 import zipfile
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest import mock
 import pandas as pd
 import ui_base
 from openpyxl import Workbook
+from packaging.requirements import Requirement
 from streamlit.testing.v1 import AppTest
 from ui_base import UiTestCase
 
@@ -33,6 +35,11 @@ def make_workbook(cells):
         workbook.active[place] = value
     workbook.save(content)
     return content.getvalue()
+
+
+def read_requirements(path):
+    lines = [line.split("#")[0].strip() for line in (ROOT / path).read_text("utf-8").splitlines()]
+    return {r.name.lower(): r for r in map(Requirement, filter(None, lines))}
 
 
 def in_mode(mode, **settings):
@@ -120,6 +127,27 @@ class DemoBackendTests(unittest.TestCase):
             data_loader.load_file(b"PK broken", "x.xlsx")
 
 
+class DemoRequirementTests(unittest.TestCase):
+    """demo/requirements.txt is what the public server installs."""
+
+    def setUp(self):
+        self.demo = read_requirements("demo/requirements.txt")
+
+    def test_every_version_is_exact(self):
+        for name, requirement in self.demo.items():
+            with self.subTest(name):
+                self.assertRegex(str(requirement.specifier), r"^==[\d.]+$")
+
+    def test_versions_fit_the_full_app(self):
+        full = read_requirements("requirements.txt")
+        # Only what the demo blocks may be missing.
+        self.assertEqual(set(full) - set(self.demo), {"pymysql", "anthropic"})
+        for name in set(full) & set(self.demo):
+            with self.subTest(name):
+                version = str(self.demo[name].specifier).removeprefix("==")
+                self.assertTrue(full[name].specifier.contains(version))
+
+
 class LocalBackendTests(unittest.TestCase):
     def test_everything_stays_available(self):
         with in_mode("", **SECRETS):
@@ -185,6 +213,20 @@ class LocalPageTests(UiTestCase):
         self.go_to("Database")
         self.assertIn("Host", self.labels("text_input"))
         self.assertIn("Connect", self.labels("button"))
+
+
+class WithoutPackagesTests(UiTestCase):
+    def test_the_demo_works_without_mysql_and_claude(self):
+        # None makes an import fail, as if the package were not installed.
+        missing = mock.patch.dict(sys.modules, {"pymysql": None, "anthropic": None})
+        with in_mode(""), missing:
+            with mock.patch.object(ui_base, "APP", ROOT / "demo" / "streamlit_app.py"):
+                super().setUp()
+            for page in ("AI Copilot", "SQL Copilot", "Settings"):
+                self.go_to(page)
+                self.assertEqual(self.page(), page)
+            with self.assertRaisesRegex(DatabaseError, "switched off"):
+                database.create_mysql_engine(SETTINGS)
 
 
 class VisitorTests(unittest.TestCase):

@@ -113,7 +113,7 @@ pip install pytest                    # optional
 pytest
 ```
 
-391 tests cover the KPI formulas against hand-calculated values, the interface, the SQL safety
+394 tests cover the KPI formulas against hand-calculated values, the interface, the SQL safety
 check and the AI rules. They need no network, key or database. GitHub Actions runs them for
 every push and pull request to `main`. See [docs/TESTING.md](docs/TESTING.md).
 
