@@ -339,7 +339,7 @@ python -m unittest discover tests     # the same tests, slower
 ## 9. Current status
 
 **Milestones 1 to 9 are complete. Milestone 10 covers accounts but not workspaces, and
-Milestone 11 is prepared but not deployed.** All of them are merged into `main`.
+Milestone 11 (Azure) is prepared but not deployed.** All of them are merged into `main`.
 
 `main` is public at <https://github.com/kk2520/AI-Business-Intelligence-Copilot>. The older
 feature branches exist only locally. GitHub Actions runs the tests on Linux after every push to
@@ -348,13 +348,18 @@ feature branches exist only locally. GitHub Actions runs the tests on Linux afte
 The redesign of the interface is merged into `main`. All seven phases are done
 (see `docs/PROGRESS.md`). 394 tests pass on Windows.
 
-The public demo mode (`docs/PUBLIC_DEMO.md`) is built and checked locally, but not deployed yet.
+The public demo is live on Streamlit Community Cloud since 29 December 2026:
+<https://ai-business-intelligence-copilot-hthshud4yksr3its436njx.streamlit.app/>. It was checked there in
+Chrome with invented files: every page, the missing Database page, the upload limits and the
+separation of two visitors. Every push to `main` updates it, even if the tests fail. See
+`docs/PUBLIC_DEMO.md`.
 
 Never tried for real, so do not claim that it works:
 
 - A request to the real Claude API
 - Building the container image, or anything on Azure
-- Using the app in a browser on a Linux server; only the tests have run on Linux
+- The full app on a Linux server; only the tests and the public demo have run there
+- The public demo with many visitors at the same time
 - Sign-in with several people at the same time
 
 Known limitations:
@@ -420,5 +425,5 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | **Partial.** Accounts and proven isolation are done; workspaces and a complete export of a user's data are open |
 | 11 | Azure deployment | **Prepared.** Open: automated deployment, a real deployment, monitoring, a restore test |
 
-**Next, with the owner's approval:** the public demo on Streamlit Community Cloud, then one paid
-Claude test with invented data.
+**Next, with the owner's approval:** one paid Claude test with invented data, then a first test
+deployment to Azure.

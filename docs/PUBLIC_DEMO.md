@@ -3,6 +3,12 @@
 The same app, made safe for anonymous visitors on the internet. It starts with the invented
 sample data.
 
+**Live since 29 December 2026:** <https://ai-business-intelligence-copilot-hthshud4yksr3its436njx.streamlit.app/>
+
+Checked there in Chrome, with invented files: all 14 pages open without errors, there is no
+Database page, files that are too large are refused, and a second visitor does not see the file of
+the first. Not checked: many visitors at the same time.
+
 ## Three modes
 
 | | Local (default) | Public demo | Production |
