@@ -18,6 +18,24 @@ sample data.
 The limits are in `src/app_mode.py`. The functions that connect, read settings or open files check
 the mode themselves, so changing the interface cannot switch the protection off.
 
+## Packages
+
+`demo/requirements.txt` lists the exact versions for Python 3.12. Streamlit Community Cloud
+prefers it to the file in the main folder, because it is next to the start file. PyMySQL and
+`anthropic` are missing on purpose.
+
+Test results with these versions, on Windows, on 29 December 2026:
+
+| Installed packages | Result |
+|---|---|
+| These versions plus PyMySQL and `anthropic` | All 394 tests pass |
+| Only `demo/requirements.txt` | 340 pass, 2 fail as expected; `test_ai.py` and `test_database.py` are left out |
+
+The two failures are `MySqlEngineTests.test_builds_engine_without_exposing_password` and
+`LocalBackendTests.test_everything_stays_available`. They open a MySQL connection in *local* mode,
+which needs the missing driver. The two files are left out because they import the missing packages.
+GitHub always runs all tests, with the packages of the main `requirements.txt`.
+
 ## Review of what a stranger can reach
 
 | Entrance | Risk | Protection |

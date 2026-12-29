@@ -94,7 +94,8 @@ Status: **Done**, **Partial** or **Planned**. Section 10 gives the order.
 ### Stack in use
 
 Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
-`requirements.txt`, which is the source of truth.
+`requirements.txt`, which is the source of truth. The public demo installs the exact versions in
+`demo/requirements.txt`; change both files together.
 
 | Purpose | Technology |
 |---|---|
@@ -338,11 +339,14 @@ python -m unittest discover tests     # the same tests, slower
 ## 9. Current status
 
 **Milestones 1 to 9 are complete. Milestone 10 covers accounts but not workspaces, and
-Milestone 11 is prepared but not deployed.** All of them are merged into the local `main`.
-There is no GitHub remote.
+Milestone 11 is prepared but not deployed.** All of them are merged into `main`.
 
-The redesign of the interface is merged into the local `main`. All seven phases are done
-(see `docs/PROGRESS.md`). 391 tests pass on Windows.
+`main` is public at <https://github.com/kk2520/AI-Business-Intelligence-Copilot>. The older
+feature branches exist only locally. GitHub Actions runs the tests on Linux after every push to
+`main`; the first run passed (commit `f415ba0`, 391 tests).
+
+The redesign of the interface is merged into `main`. All seven phases are done
+(see `docs/PROGRESS.md`). 394 tests pass on Windows.
 
 The public demo mode (`docs/PUBLIC_DEMO.md`) is built and checked locally, but not deployed yet.
 
@@ -350,7 +354,7 @@ Never tried for real, so do not claim that it works:
 
 - A request to the real Claude API
 - Building the container image, or anything on Azure
-- Running on Linux
+- Using the app in a browser on a Linux server; only the tests have run on Linux
 - Sign-in with several people at the same time
 
 Known limitations:
@@ -416,5 +420,5 @@ change with the owner's approval.
 | 10 | Authentication and multi-user SaaS | **Partial.** Accounts and proven isolation are done; workspaces and a complete export of a user's data are open |
 | 11 | Azure deployment | **Prepared.** Open: automated deployment, a real deployment, monitoring, a restore test |
 
-**Next, with the owner's approval:** one paid Claude test with invented
-data, then a first test deployment.
+**Next, with the owner's approval:** the public demo on Streamlit Community Cloud, then one paid
+Claude test with invented data.
