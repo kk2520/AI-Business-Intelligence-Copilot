@@ -11,6 +11,7 @@ from dashboard.datasets import (
 from dashboard.kpi_view import escape
 from dashboard.navigation import go_to
 from src import analytics, data_loader, quality, transformer
+from src.app_mode import is_public_demo
 from src.data_cleaner import CleaningOptions
 from src.report_excel import make_excel
 
@@ -54,6 +55,11 @@ def show_uploader() -> None:
         on_change=keep_upload, args=(key,),
     )  # fmt: skip
     st.caption("Files are processed in memory and are not saved to disk.")
+    if is_public_demo():
+        st.warning(
+            "This public demo runs on a server of Streamlit in the United States. Please do not "
+            "upload confidential or personal data."
+        )
 
 
 def show_welcome() -> None:

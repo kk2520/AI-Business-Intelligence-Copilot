@@ -7,15 +7,23 @@ Everything after it works with a plain DataFrame, whatever the source was.
 import csv
 import os
 import re
+import zipfile
+import zlib
 from io import BytesIO, StringIO
 from pathlib import Path
+from xml.parsers import expat
 
 import pandas as pd
 from dotenv import load_dotenv
+from openpyxl.utils import column_index_from_string
 from pandas.api import types
 from sqlalchemy import Engine
 
 from src import database
+from src.app_mode import (
+    MAX_DEMO_CELLS, MAX_DEMO_COLUMNS, MAX_DEMO_FILE_MB, MAX_DEMO_ROWS, MAX_DEMO_UNPACKED_MB,
+    is_public_demo,
+)  # fmt: skip
 
 CSV_EXTENSIONS = {".csv"}
 EXCEL_EXTENSIONS = {".xlsx", ".xlsm"}
@@ -65,6 +73,7 @@ def load_file(
         )
     if not content:
         raise DataLoadError(f"'{file_name}' is empty.")
+    _check_demo_size(content)
 
     if extension in CSV_EXTENSIONS:
         df = _read_csv(content)
@@ -78,8 +87,68 @@ def load_file(
     return df
 
 
+def _check_demo_size(content: bytes) -> None:
+    """Refuse files that could use up the memory of the public demo."""
+    if not is_public_demo():
+        return
+    if len(content) > MAX_DEMO_FILE_MB * 1e6:
+        raise DataLoadError(f"This demo opens files of up to {MAX_DEMO_FILE_MB} MB.")
+    if content.startswith(b"PK"):
+        try:
+            with zipfile.ZipFile(BytesIO(content)) as archive:
+                items = archive.infolist()
+                if sum(item.file_size for item in items) > MAX_DEMO_UNPACKED_MB * 1e6:
+                    raise DataLoadError("This workbook is too large for the demo when unpacked.")
+                for item in items:
+                    _check_demo_table(*_measure_sheet(archive.read(item)))
+        except (zipfile.BadZipFile, NotImplementedError, RuntimeError, zlib.error):
+            return  # Damaged or with a password; opening the workbook reports it.
+
+
+def _check_demo_table(rows: int, columns: int) -> None:
+    if not is_public_demo():
+        return
+    if rows > MAX_DEMO_ROWS or columns > MAX_DEMO_COLUMNS or rows * columns > MAX_DEMO_CELLS:
+        raise DataLoadError(
+            f"This table is too large for the demo, which opens up to {MAX_DEMO_ROWS:,} rows, "
+            f"{MAX_DEMO_COLUMNS} columns and {MAX_DEMO_CELLS:,} cells. An Excel sheet can also "
+            "contain a value far away from the table."
+        )
+
+
+def _measure_sheet(xml: bytes) -> tuple[int, int]:
+    """Return the last row and column of a sheet without building the table.
+
+    One value in the last cell of a tiny file would otherwise become a table with 17 billion
+    cells. Files that are not sheets give (0, 0).
+    """
+    rows = columns = row = column = 0
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal rows, columns, row, column
+        kind = name.rpartition(":")[2]
+        if kind == "row":
+            number = attributes.get("r", "")
+            row, column = int(number) if number.isdecimal() else row + 1, 0
+        elif kind == "c":
+            place = re.match(r"([A-Za-z]{1,3})(\d*)", attributes.get("r", ""))
+            column = column_index_from_string(place[1]) if place else column + 1
+            if place and place[2]:
+                row = int(place[2])
+        rows, columns = max(rows, row), max(columns, column)
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start
+    try:
+        parser.Parse(xml, True)
+    except (expat.ExpatError, ValueError):
+        pass  # Not XML, or damaged: what was read until here still counts.
+    return rows, columns
+
+
 def list_excel_sheets(content: bytes) -> list[str]:
     """Return the sheet names of an Excel workbook."""
+    _check_demo_size(content)
     with _open_workbook(content) as workbook:
         return [str(name) for name in workbook.sheet_names]
 
@@ -112,7 +181,9 @@ def _read_csv(content: bytes) -> pd.DataFrame:
     text = _decode_text(content)
     # index_col=False stops Pandas from silently using the first column as
     # an index when data rows are longer than the header.
-    options = {"sep": _detect_delimiter(text), "index_col": False}
+    delimiter = _detect_delimiter(text)
+    _check_demo_table(text.count("\n"), _get_header(text).count(delimiter) + 1)
+    options = {"sep": delimiter, "index_col": False}
     try:
         df = pd.read_csv(StringIO(text), **options)
         as_text = pd.read_csv(StringIO(text), dtype="str", **options)
@@ -155,14 +226,21 @@ def _decode_text(content: bytes) -> str:
 
 def _detect_delimiter(text: str) -> str:
     """Pick the delimiter that splits the header row into the most columns."""
-    header = next((line for line in text.splitlines() if line.strip()), "")
+    header = _get_header(text)
 
     def column_count(delimiter: str) -> int:
         # csv.reader ignores delimiters inside quotes, e.g. "Sales, EUR".
         return len(next(csv.reader([header], delimiter=delimiter), []))
 
     # max() returns the first best match, so a comma wins any tie.
-    return max(CSV_DELIMITERS, key=column_count)
+    try:
+        return max(CSV_DELIMITERS, key=column_count)
+    except csv.Error as error:
+        raise DataLoadError("The first line of this file is too long for a header.") from error
+
+
+def _get_header(text: str) -> str:
+    return next((line for line in text.splitlines() if line.strip()), "")
 
 
 def _read_excel(content: bytes, sheet_name: str | None) -> pd.DataFrame:

@@ -14,6 +14,7 @@ from dashboard.selection import (
 from src import ai_analyst, ai_claude, ai_offline
 from src.ai_analyst import Answer
 from src.ai_tools import KPI_NAMES, MONEY_KPIS, Dataset, ToolResult
+from src.app_mode import is_public_demo
 
 DEFAULT_BUDGET = 1.0
 MAX_REQUESTS = 100  # Per session, also when the price of the model is not known.
@@ -96,6 +97,10 @@ def get_budget() -> float:
 def choose_provider(what_is_sent: str = WHAT_IS_SENT):
     """Show the connection status; return a client only if the user agreed to use it."""
     state = st.session_state
+    if is_public_demo():
+        st.info("**Offline mode.** Fixed rules answer common questions. This public demo sends "
+                "nothing to an AI service.")  # fmt: skip
+        return None
     if not ai_analyst.is_ai_configured():
         st.info(
             "**Offline mode.** Fixed rules answer common questions, and nothing leaves "

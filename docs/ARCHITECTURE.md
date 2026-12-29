@@ -37,6 +37,7 @@ calculations know nothing about the interface or the AI, so each part is tested 
 | `ai_tools`, `ai_checks` | Calculations that the Copilot may use; check of the numbers in answers |
 | `ai_offline`, `ai_claude`, `ai_analyst` | Answers by rules, by Claude, and the choice between them |
 | `database`, `db_import` | MySQL connection, reading, importing |
+| `app_mode` | Whether this is the public demo, and its limits |
 | `sql_writer`, `sql_guard`, `sql_runner` | Write, check and run SQL |
 | `report`, `report_pdf`, `pdf_writer`, `report_excel` | Content of a report and its files |
 | `accounts` | Users, saved datasets, audit log |
@@ -66,6 +67,7 @@ exports all read the same selection, so they cannot disagree.
 | Formulas hidden in names | Always written as text in Excel reports |
 | Seeing data of others | The user's ID is part of every dataset query |
 | An app on the internet without sign-in | `APP_ENV=production` always requires accounts |
+| Strangers using a public demo | `APP_ENV=public-demo` blocks databases, accounts and Claude inside `src/`, and limits files; see [PUBLIC_DEMO.md](PUBLIC_DEMO.md) |
 
 ## Shared memory
 

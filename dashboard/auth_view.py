@@ -10,6 +10,7 @@ from dashboard.navigation import PAGE_NAMES, get_current_name
 from dashboard.selection import Source, use_stored_dataset
 from src import accounts, ai_analyst, ai_claude, database
 from src.accounts import AccountError, User
+from src.app_mode import MAX_DEMO_FILE_MB, is_public_demo
 
 DEFAULT_IDLE_MINUTES = 60
 
@@ -174,6 +175,9 @@ def show_settings(source: Source | None) -> None:
 
 def show_status() -> None:
     """Show what is configured, without showing any value of a secret."""
+    if is_public_demo():
+        show_demo_status()
+        return
     saved = database.read_settings_from_environment()
     has_mysql = all(saved[k] for k in ("host", "user", "database"))
     is_ai = ai_analyst.is_ai_configured()
@@ -202,6 +206,19 @@ def show_status() -> None:
             "- Uploads stay in the memory of this session and are not written to disk.\n"
             "- A dataset is only stored when you press a button: in MySQL, or under My datasets.\n"
             "- Claude only receives data after you switch it on, and then only summaries."
+        )
+
+
+def show_demo_status() -> None:
+    with st.container(key="card_demo"):
+        st.subheader("Public demo")
+        st.markdown(
+            "- Databases, accounts and Claude are switched off here. They work when you run the "
+            "app yourself.\n"
+            f"- Files of up to {MAX_DEMO_FILE_MB} MB can be opened. They stay in the memory of "
+            "the server for a while; the app does not write them to disk.\n"
+            "- The server belongs to Streamlit and is in the United States. Do not upload "
+            "confidential or personal data."
         )
 
 

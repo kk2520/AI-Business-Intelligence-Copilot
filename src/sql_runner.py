@@ -11,12 +11,14 @@ from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import SQLAlchemyError
 
 from src import db_import
+from src.app_mode import DATABASE_BLOCKED, is_public_demo
 from src.database import DatabaseError, explain_error, list_tables, tidy_types
 from src.sql_guard import SafeQuery
 
 DATASET_TABLE = "dataset"
 MAX_TABLES = 40  # A larger schema would make every question to Claude expensive.
 MAX_VALUE_BYTES = 1_000_000
+MAX_RESULT_CHARACTERS = 50_000_000  # Many long texts could otherwise fill the memory.
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ class DatasetBackend:
             )
             try:
                 cursor = self._connection.execute(query.sql)
-                rows = cursor.fetchmany(limit + 1)
+                rows = _fetch(cursor, limit + 1)
                 names = [column[0] for column in cursor.description]
                 cursor.close()
             except sqlite3.Error as error:
@@ -98,6 +100,8 @@ class MySqlBackend:
     dialect = "mysql"
 
     def __init__(self, engine: Engine) -> None:
+        if is_public_demo():
+            raise DatabaseError(DATABASE_BLOCKED)
         self._engine = engine
         names = [n for n in list_tables(engine)["name"] if n != db_import.LOG_TABLE]
         tables, links = {}, []
@@ -133,6 +137,16 @@ class MySqlBackend:
         except SQLAlchemyError as error:
             raise DatabaseError(explain_error(error)) from error
         return _make_result(rows, names, limit, started)
+
+
+def _fetch(cursor: sqlite3.Cursor, limit: int) -> list[tuple]:
+    rows, size = [], 0
+    while len(rows) < limit and (row := cursor.fetchone()) is not None:
+        size += sum(len(value) for value in row if isinstance(value, str | bytes))
+        if size > MAX_RESULT_CHARACTERS:
+            raise DatabaseError("The result is too large. Choose fewer rows or columns.")
+        rows.append(row)
+    return rows
 
 
 def _allow_reading(action, first, second, database, source) -> int:

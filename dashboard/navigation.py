@@ -2,6 +2,8 @@
 
 import streamlit as st
 
+from src.app_mode import is_public_demo
+
 # Section -> page -> (icon, address)
 SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
     "Home": {"Overview": ("space_dashboard", "overview")},
@@ -34,6 +36,16 @@ OLD_NAMES = {
     "Customer analytics": "Customers",
     "Executive reports": "Executive Reports",
 }
+
+
+def get_sections() -> dict[str, dict[str, tuple[str, str]]]:
+    """Return the pages of this mode. The public demo has no Database page at all."""
+    if not is_public_demo():
+        return SECTIONS
+    return {
+        section: {name: page for name, page in pages.items() if name != "Database"}
+        for section, pages in SECTIONS.items()
+    }
 
 
 def go_to(page: str) -> None:

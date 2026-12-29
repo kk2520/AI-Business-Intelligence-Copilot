@@ -21,6 +21,8 @@ from sqlalchemy import (
 from sqlalchemy import types as sql_types
 from sqlalchemy.exc import DBAPIError, NoSuchTableError, SQLAlchemyError
 
+from src.app_mode import DATABASE_BLOCKED, is_public_demo
+
 CONNECT_TIMEOUT = 5  # Seconds
 READ_TIMEOUT = 120
 CHUNK_ROWS = 20_000
@@ -88,6 +90,8 @@ class LoadedTable:
 
 def read_settings_from_environment() -> dict[str, Any]:
     """Return the MYSQL_* settings; missing ones are empty."""
+    if is_public_demo():
+        return {"host": "", "port": 3306, "user": "", "password": "", "database": "", "use_tls": False}
     load_dotenv()
     port = os.getenv("MYSQL_PORT") or "3306"
     return {
@@ -101,7 +105,12 @@ def read_settings_from_environment() -> dict[str, Any]:
 
 
 def create_mysql_engine(settings: ConnectionSettings, read_only: bool = True) -> Engine:
-    """Create a small connection pool. Nothing connects before the first query."""
+    """Create a small connection pool. Nothing connects before the first query.
+
+    Every MySQL connection of the app starts here, so the public demo is blocked here.
+    """
+    if is_public_demo():
+        raise DatabaseError(DATABASE_BLOCKED)
     if not (settings.host and settings.user and settings.database):
         raise DatabaseError("Enter a host, a user and a database.")
     options: dict[str, Any] = {

@@ -1,0 +1,9 @@
+# Settings of the public demo. They replace those in the main .streamlit/config.toml.
+[server]
+address = "0.0.0.0"
+# Largest upload in MB; src/app_mode.py checks it again.
+maxUploadSize = 10
+
+[client]
+# Details of errors go to the log, not to visitors.
+showErrorDetails = "none"

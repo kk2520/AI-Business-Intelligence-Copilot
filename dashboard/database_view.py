@@ -7,12 +7,16 @@ from dashboard.auth_view import get_user, write_audit
 from dashboard.kpi_view import escape
 from dashboard.selection import Source, use_stored_dataset
 from src import column_roles, database, db_import
+from src.app_mode import DATABASE_BLOCKED, is_public_demo
 from src.database import ConnectionSettings, DatabaseError
 
 ROW_LIMITS = [10_000, 50_000, 100_000, 500_000, 1_000_000]
 
 
 def show_database(source: Source | None) -> None:
+    if is_public_demo():
+        st.info(DATABASE_BLOCKED)
+        return
     user = get_user()
     if user is not None and not user.is_admin:
         # On a shared server, connecting anywhere would let users reach internal systems.
