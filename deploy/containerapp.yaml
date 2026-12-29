@@ -1,0 +1,68 @@
+# Template for Azure Container Apps. Replace every <...>; see docs/AZURE_DEPLOYMENT.md.
+# It holds no secrets: the values stay in Azure Key Vault.
+location: <REGION>
+type: Microsoft.App/containerApps
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    <IDENTITY_ID>: {}
+properties:
+  managedEnvironmentId: <ENVIRONMENT_ID>
+  configuration:
+    # Sticky sessions need single revision mode.
+    activeRevisionsMode: Single
+    ingress:
+      external: true
+      targetPort: 8501
+      transport: auto
+      allowInsecure: false
+      stickySessions:
+        affinity: sticky
+      # Only these addresses may open the app. Remove it only on purpose.
+      ipSecurityRestrictions:
+        - name: office
+          ipAddressRange: <YOUR_IP>/32
+          action: Allow
+    registries:
+      - server: <REGISTRY>.azurecr.io
+        identity: <IDENTITY_ID>
+    secrets:
+      - name: app-database-url
+        keyVaultUrl: https://<VAULT>.vault.azure.net/secrets/app-database-url
+        identity: <IDENTITY_ID>
+      # Only with Claude. Also remove the ANTHROPIC_API_KEY lines below without it.
+      - name: anthropic-api-key
+        keyVaultUrl: https://<VAULT>.vault.azure.net/secrets/anthropic-api-key
+        identity: <IDENTITY_ID>
+  template:
+    containers:
+      - name: bi-copilot
+        image: <REGISTRY>.azurecr.io/bi-copilot:<VERSION>
+        resources:
+          cpu: 1.0
+          memory: 2Gi
+        env:
+          - name: APP_DATABASE_URL
+            secretRef: app-database-url
+          - name: ANTHROPIC_API_KEY
+            secretRef: anthropic-api-key
+          - name: AI_SESSION_BUDGET_USD
+            value: "0.50"
+        probes:
+          - type: Startup
+            httpGet: {path: /_stcore/health, port: 8501}
+            periodSeconds: 5
+            failureThreshold: 24
+          - type: Liveness
+            httpGet: {path: /_stcore/health, port: 8501}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          - type: Readiness
+            httpGet: {path: /_stcore/health, port: 8501}
+            periodSeconds: 10
+            timeoutSeconds: 5
+    scale:
+      # 0 is cheapest, but the first visitor waits and idle sessions are lost.
+      minReplicas: 0
+      # Sessions live in the memory of one replica. This is also a cost limit.
+      maxReplicas: 1

@@ -263,6 +263,32 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(detection.detected, "Identifier")
         self.assertIsNone(detection.suggested_target)
 
+    def test_numbers_mixed_with_codes_are_identifiers(self):
+        # Excel keeps the plain numbers as numbers, and CSV files as text.
+        for values in [[489434] * 9 + ["C489434"], ["489434"] * 9 + ["C489434"]]:
+            found = self.detect(values, "Invoice")
+            self.assertEqual(found.detected, "Identifier")
+            self.assertIsNone(found.suggested_target)
+            self.assertFalse(found.is_numeric_text)
+            self.assertIn("C489434", found.note)
+
+    def test_quantities_with_other_text_are_still_flagged(self):
+        for odd in ["10kg", "tbc", "Q4", "AED 5000", "USD5000", "1500.5"]:
+            found = self.detect(["5"] * 9 + [odd], "Amount")
+            self.assertTrue(found.is_numeric_text, odd)
+
+    def test_unsupported_currencies_are_not_identifiers(self):
+        # The same length as the other amounts is the hardest case.
+        for odd in ["GBP1500", "EUR1500", "Rs1500", "QR1500", "R1500", "GBP 1500"]:
+            for number in ["1200", 1200]:
+                found = self.detect([number] * 9 + [odd], "Total")
+                self.assertEqual(found.detected, "Number", odd)
+                self.assertTrue(found.is_numeric_text, odd)
+
+    def test_numbers_of_different_length_are_not_identifiers(self):
+        for values in [["500"] * 9 + ["Q1234"], ["900", "1200"] * 5 + ["C1500"]]:
+            self.assertTrue(self.detect(values, "Visits").is_numeric_text)
+
     def test_empty_dataset(self):
         self.assertEqual(detect_column_types(pd.DataFrame()), [])
         self.assertEqual(self.detect([]).detected, "Empty")

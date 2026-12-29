@@ -9,6 +9,7 @@
 # Business data must never be committed; keep only the empty folders
 data/raw/*
 data/processed/*
+data/app/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 

@@ -511,16 +511,26 @@ def _is_blank(value: Any) -> bool:
 # Detection
 # --------------------------------------------------------------------------
 
-_ID_LAST_WORDS = {
-    "id", "ids", "code", "codes", "sku", "zip", "postcode", "zipcode", "pincode",
-    "phone", "mobile", "barcode", "ean", "upc", "iban", "no", "number",
-    "postal", "ref", "reference", "serial", "identifier",
+# Words that turn the word before them into its ID, as in "Customer No".
+ID_SUFFIXES = {
+    "id", "identifier", "no", "nr", "num", "number", "code", "key", "ref", "reference",
+}  # fmt: skip
+# Words that show an ID or code, but not of what: a customer's phone number is a
+# code, yet it is not the customer ID. "Num" alone often means a count, so it is only
+# an ID after a word such as "Order" (see column_roles.py).
+_ID_LAST_WORDS = (ID_SUFFIXES - {"num"}) | {
+    "ids", "codes", "sku", "zip", "postcode", "zipcode", "pincode", "phone", "mobile",
+    "barcode", "ean", "upc", "iban", "postal", "serial",
 }  # fmt: skip
 _CODE_VALUE = re.compile(r"\+?[A-Za-z0-9][A-Za-z0-9_-]*")
 _MIXED_CODE = re.compile(r"(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*")
 # Zero-padded text of up to four digits (05, 0150) could be a quantity. Longer
 # ones (00123), phone numbers and very long numbers are codes.
 _CLEAR_CODE = re.compile(r"0\d{4,}|\+\d{8,}|\d{16,}")
+# Invoice numbers often mix 489434 with C489434 (a cancellation). Longer prefixes are
+# not accepted because they may be currencies (GBP1500, Rs1500), and neither is R,
+# the sign of the South African rand.
+_PREFIXED_CODE = re.compile(r"(?![Rr])[A-Za-z][-_]?(\d{4,})")
 _CURRENCY_HINT = re.compile(r"aed|dhs?|dirham|usd|\$|د\.إ", re.IGNORECASE)
 _DIGITS_ONLY = re.compile(r"\+?\d+")
 
@@ -613,7 +623,7 @@ def _detect_column(name: str, series: pd.Series) -> ColumnDetection:
     if types.is_bool_dtype(series):
         return ColumnDetection(name, "True/False", 100)
     if types.is_numeric_dtype(series):
-        if _has_id_name(name) and all(float(value).is_integer() for value in values):
+        if has_id_name(name) and all(float(value).is_integer() for value in values):
             return ColumnDetection(
                 name, "Identifier", 100, "Stored as a number; text is safer", "text"
             )
@@ -633,6 +643,10 @@ def _detect_column(name: str, series: pd.Series) -> ColumnDetection:
     ):
         # One value like 00123 shows that 45678 in the same column is a code too.
         return ColumnDetection(name, "Identifier", digits, "Kept as text")
+
+    if code := _find_code_among_numbers(values):
+        note = f"Mixes numbers with codes such as {code}"
+        return ColumnDetection(name, "Identifier", 100, note)
 
     has_currency = any(
         isinstance(value, str) and _CURRENCY_HINT.search(value) for value in values
@@ -669,10 +683,31 @@ def _is_digits(value: Any) -> bool:
 
 def _could_be_quantity(name: str, values: Counter) -> bool:
     """Return True for short zero-padded digits in a column not named like an ID."""
-    return not _has_id_name(name) and all(
+    return not has_id_name(name) and all(
         _is_digits(value) and not _CLEAR_CODE.fullmatch(value.strip())
         for value in values
     )
+
+
+def _find_code_among_numbers(values: Counter) -> str | None:
+    """Return a code such as C489434 if the column mixes such codes with numbers.
+
+    Every value must have the same number of digits, as invoice numbers do. Amounts
+    and quantities usually differ in length. When in doubt the answer is None, so
+    the user is still told that the column looks numeric.
+    """
+    example = None
+    lengths = set()
+    for value in values:
+        text = str(value).strip()
+        if types.is_integer(value) or _is_digits(value):
+            lengths.add(len(text))
+        elif isinstance(value, str) and (match := _PREFIXED_CODE.fullmatch(text)):
+            lengths.add(len(match.group(1)))
+            example = example or text
+        else:
+            return None
+    return example if len(lengths) == 1 else None
 
 
 def _match_percent(values: Counter, matches: Callable[[Any], bool]) -> float:
@@ -682,23 +717,28 @@ def _match_percent(values: Counter, matches: Callable[[Any], bool]) -> float:
 
 def _looks_like_code(value: Any, column_name: str) -> bool:
     if not isinstance(value, str):
-        return _has_id_name(column_name) and types.is_integer(value)
+        return has_id_name(column_name) and types.is_integer(value)
     text = value.strip()
     if _DIGITS_ONLY.fullmatch(text):
         # The loader only leaves plain digits as text to protect codes (00123).
         # With other junk in the column, digits need an ID-like column name.
-        return _has_id_name(column_name) or is_protected_code(text)
-    if _has_id_name(column_name) and _CODE_VALUE.fullmatch(text):
+        return has_id_name(column_name) or is_protected_code(text)
+    if has_id_name(column_name) and _CODE_VALUE.fullmatch(text):
         return any(character.isdigit() for character in text)
     return bool(_MIXED_CODE.fullmatch(text)) and not (
         _has_known_currency(text) or _try_parse(parse_date, text, "day_first")
     )
 
 
-def _has_id_name(name: str) -> bool:
+def has_id_name(name: str) -> bool:
     """Return True for names like customer_id, CustomerID, SKU or Order No."""
-    words = [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", str(name))]
+    words = split_words(name)
     return bool(words) and (words[-1] in _ID_LAST_WORDS or words[0] == "id")
+
+
+def split_words(name: str) -> list[str]:
+    """Split 'OrderDate', 'order_date' and 'Order Date' into the same words."""
+    return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", str(name))]
 
 
 def _has_known_currency(text: str) -> bool:

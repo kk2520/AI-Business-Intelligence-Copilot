@@ -1,11 +1,14 @@
 """Tests for dashboard/app.py, using Streamlit's own test tool (no browser)."""
 
+import base64
 import json
 import logging
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest import mock
 
+import numpy as np
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
@@ -212,6 +215,72 @@ class AppTests(unittest.TestCase):
         self.click("Apply conversion")
         self.assertEqual(self.warnings(), [])
         self.assertEqual(self.data()["Quantity"].tolist(), ["05", "07"])
+
+
+    def test_old_streamlit_shows_the_right_command(self):
+        with mock.patch("streamlit.__version__", "1.58.0"):
+            self.app.run()
+        self.check_no_crash()
+        self.assertIn("needs Streamlit 1.69 or newer", self.app.error[0].value)
+        self.assertIn("conda activate bi-copilot", self.app.code[0].value)
+        self.assertEqual(len(self.app.file_uploader), 0)
+
+    def test_retail_data_with_ids_returns_and_outliers(self):
+        rows = [f"{489434 + n},{n % 10 + 1},{12346 + n},UK" for n in range(400)]
+        rows += ["C489434,-9600,12346,UK", "489434,19152,12346,UK"]
+        content = "Invoice,Quantity,Customer ID,Country\n" + "\n".join(rows)
+        self.upload("retail.csv", content.encode())
+
+        self.assertEqual(self.warnings(), [])  # Invoice is not a quantity.
+        notes = [c.value for c in self.app.caption]
+        self.assertIn("Left out because they look like identifiers: `Customer ID`.", notes)
+        options = next(s for s in self.app.selectbox if s.label == "Numeric column")
+        self.assertEqual(options.options, ["Quantity"])
+
+        def bars():
+            chart = json.loads(self.app.get("plotly_chart")[0].proto.spec)
+            data = chart["data"][0]["x"]
+            raw = base64.b64decode(data["bdata"])
+            return np.frombuffer(raw, dtype=data["dtype"])
+
+        self.assertEqual((len(bars()), bars().max()), (400, 10))
+        self.assertTrue(any("2 of 402 values are outside" in n for n in notes))
+        switch = next(t for t in self.app.toggle if "extreme" in t.label)
+        switch.set_value(True).run()
+        self.assertEqual((len(bars()), bars().max()), (402, 19152))
+
+
+    def numeric_options(self):
+        return next(s for s in self.app.selectbox if s.label == "Metric").options
+
+    def statistics(self):
+        table = next(d.value for d in self.app.dataframe if "Median" in d.value)
+        return dict(zip(table["Column"], table["Sum"]))
+
+    def test_columns_that_look_like_ids_can_be_included(self):
+        content = b"Region,Customer ID,Mobile,Phone,Desktop\nN,1,10,5,7\nS,2,30,6,8\n"
+        self.upload("visits.csv", content)
+        self.assertEqual(self.numeric_options(), ["Desktop"])
+        self.assertEqual(self.statistics(), {"Desktop": 15})
+
+        include = next(m for m in self.app.multiselect if "identifiers" in m.label)
+        self.assertEqual(include.value, [])  # Left out unless the user decides.
+        include.set_value(["Mobile", "Phone"]).run()
+        self.check_no_crash()
+        self.assertEqual(self.numeric_options(), ["Mobile", "Phone", "Desktop"])
+        self.assertEqual(self.statistics(), {"Mobile": 40, "Phone": 11, "Desktop": 15})
+        notes = [c.value for c in self.app.caption]
+        self.assertIn("Left out because they look like identifiers: `Customer ID`.", notes)
+
+        self.upload("next.csv", content)  # A new file starts with the default again.
+        self.assertEqual(self.numeric_options(), ["Desktop"])
+
+    def test_only_id_columns_can_still_be_analysed(self):
+        self.upload("m.csv", b"Region,Mobile\nN,10\nS,30\n")
+        self.assertIn("no numeric columns", self.app.info[0].value)
+        next(m for m in self.app.multiselect).set_value(["Mobile"]).run()
+        self.check_no_crash()
+        self.assertEqual(self.statistics(), {"Mobile": 40})
 
 
 if __name__ == "__main__":

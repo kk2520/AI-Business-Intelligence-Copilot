@@ -38,6 +38,9 @@ ROLE_LABELS: dict[Role, str] = {
     "category": "Category",
     "country": "Country or market",
     "product": "Product",
+    "cost": "Total cost",
+    "unit_cost": "Unit cost",
+    "budget": "Budget",
 }
 KPI_LABELS: dict[KpiKey, str] = {
     "revenue": "Revenue",
@@ -64,7 +67,12 @@ COMPARISON_LABELS = {
     "last_year": "Same period last year",
     "none": "No comparison",
 }
-GRAIN_LABELS = {"day": "Daily", "month": "Monthly", "year": "Yearly"}
+GRAIN_LABELS = {
+    "day": "Daily",
+    "month": "Monthly",
+    "quarter": "Quarterly",
+    "year": "Yearly",
+}
 
 
 @dataclass(frozen=True)
@@ -134,18 +142,7 @@ def show_dashboard(
         st.warning("No rows match these filters. Change or reset them.")
         return
 
-    earlier = None
-    if period and period.chosen and period.comparison != "none":
-        earlier_dates = kpis.get_previous_period(*period.chosen, period.comparison)
-        if earlier_dates[0] < period.first:
-            st.info(
-                f"No comparison: it needs data from {format_date(earlier_dates[0])}, "
-                f"but the data starts on {format_date(period.first)}."
-            )
-        else:
-            earlier_filters = kpis.Filters(*earlier_dates, selected_values)
-            mask = kpis.get_filter_mask(df, earlier_filters, roles.date)
-            earlier = data[mask]
+    earlier, earlier_dates = get_earlier(df, data, roles, period, selected_values)
 
     displays = get_displays(currency, metric, aggregation, percentages)
     st.subheader("Key figures")
@@ -351,14 +348,8 @@ def choose_metric(
     default = None
     if all(kpis.get_missing_requirement(roles, key) for key in KPI_LABELS):
         # Without any sales columns, start with a number that is not an ID.
-        default = next(
-            (
-                position
-                for position, column in enumerate(columns)
-                if not column_roles.has_identifier_name(column)
-            ),
-            None,
-        )
+        ids = column_roles.get_id_columns(df)
+        default = next((i for i, name in enumerate(columns) if name not in ids), None)
     left, right, _ = st.columns(3)
     metric = left.selectbox(
         "Other metric",
@@ -576,7 +567,7 @@ def show_charts(
         grain = middle.selectbox(
             "Trend",
             list(GRAIN_LABELS),
-            index=0 if days <= 62 else 1 if days <= 5 * 366 else 2,
+            index=0 if days <= 62 else 1 if days <= 5 * 366 else 3,
             format_func=GRAIN_LABELS.get,
             # A new period starts with the most readable step again.
             key=make_key(f"grain-{start}-{end}"),
@@ -590,6 +581,27 @@ def show_charts(
             "Compare by", groups, key=make_key("group"), persist_state="page"
         )
         show_breakdown(selected, kpi, df[group], displays[kpi], aggregation)
+
+
+def get_earlier(
+    df: pd.DataFrame,
+    data: pd.DataFrame,
+    roles: ColumnRoles,
+    period: Period | None,
+    values: dict[str, tuple[str, ...]],
+) -> tuple[pd.DataFrame | None, tuple[date, date] | None]:
+    """Return the rows and dates to compare with, or say why there are none."""
+    if not (period and period.chosen and period.comparison != "none"):
+        return None, None
+    dates = kpis.get_previous_period(*period.chosen, period.comparison)
+    if dates[0] < period.first:
+        st.info(
+            f"No comparison: it needs data from {format_date(dates[0])}, "
+            f"but the data starts on {format_date(period.first)}."
+        )
+        return None, None
+    mask = kpis.get_filter_mask(df, kpis.Filters(*dates, values), roles.date)
+    return data[mask], dates
 
 
 def get_group_columns(df: pd.DataFrame, roles: ColumnRoles) -> list[str]:
@@ -611,6 +623,7 @@ def show_trend(
     end: date,
     display: Display,
     aggregation: str,
+    key: str = "kpi-trend-chart",
 ) -> None:
     points = kpis.count_periods(start, end, grain)
     if points > MAX_TREND_POINTS:
@@ -639,16 +652,20 @@ def show_trend(
         hovertemplate=f"%{{x}}<br>%{{y:{value_format(display)}}}<extra></extra>",
     )
     chart.update_xaxes(
-        hoverformat={"day": "%d %b %Y", "month": "%b %Y", "year": "%Y"}[grain]
+        hoverformat={
+            "day": "%d %b %Y", "month": "%b %Y", "quarter": "Q%q %Y", "year": "%Y"
+        }[grain]
     )
     if points <= 12:  # Few points: one label each, without invented dates between.
         chart.update_xaxes(
             tickvals=trend["period"],
-            tickformat={"day": "%d %b", "month": "%b %Y", "year": "%Y"}[grain],
+            tickformat={
+                "day": "%d %b", "month": "%b %Y", "quarter": "Q%q %Y", "year": "%Y"
+            }[grain],
         )
     chart.update_yaxes(tickformat=axis_format(display), rangemode="tozero")
     chart.update_layout(margin_t=20)
-    st.plotly_chart(chart, width="stretch", key="kpi-trend-chart")
+    st.plotly_chart(chart, width="stretch", key=key)
 
     notes = []
     if not trend["is_complete"].all():
@@ -672,6 +689,7 @@ def show_breakdown(
     categories: pd.Series,
     display: Display,
     aggregation: str,
+    key: str = "kpi-breakdown-chart",
 ) -> None:
     table = kpis.calculate_breakdown(selected, kpi, categories, aggregation)
     if table.empty:
@@ -704,7 +722,7 @@ def show_breakdown(
     # "category" keeps labels such as "2024" from being treated as numbers.
     chart.update_yaxes(type="category", autorange="reversed")
     chart.update_layout(margin_t=20)
-    st.plotly_chart(chart, width="stretch", key="kpi-breakdown-chart")
+    st.plotly_chart(chart, width="stretch", key=key)
 
 
 # --------------------------------------------------------------------------

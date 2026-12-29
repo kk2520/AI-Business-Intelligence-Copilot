@@ -1,82 +1,64 @@
 # AI Business Intelligence Copilot
 
-Upload a business dataset, check its quality, clean it and explore it in an
-interactive dashboard. A later phase will add business questions answered by
-Claude AI.
+Turn a sales file into trustworthy KPIs, forecasts, answers and reports. Python and SQL
+calculate every number; Claude only explains.
 
-**Status:** Milestones 1 (foundation), 2 (data transformation) and 3 (KPIs and
-interactive dashboard) are built. AI and MySQL are prepared but not connected yet.
+**Status:** all planned features are built and tested locally. Two parts have not been tried
+for real: the Claude API (paid) and the deployment to Azure.
 
 ## Features
 
-- CSV upload (comma, semicolon, tab or pipe separated) and Excel upload
-  (`.xlsx`, `.xlsm`) with sheet selection
-- Dimensions, data types, missing values and duplicate rows
-- Column type detection, including identifiers that should not be added up
-- Conversion of dates, AED and USD amounts, numbers and percentages, with a
-  preview, a list of every value that failed, undo and a CSV download
-- Optional cleaning steps, a report of every change and a CSV download
-- A dashboard with revenue, orders, average order value, customers and units sold, or
-  any other numeric column for non-sales data
-- Filters for dates, categories, countries, products and other columns, with daily,
-  monthly and yearly trends and a comparison with an earlier period
-- Descriptive statistics and interactive Plotly charts, with percentages shown as
-  percentages
-- A warning when a column looks numeric but is left out because it is text
+| Area | What it does |
+|---|---|
+| Data | CSV and Excel with several sheets, MySQL tables, type conversion with preview, cleaning with a change report, quality report |
+| Dashboard | Revenue, orders, average order value, customers, units; filters, trends, comparison with earlier periods |
+| Business analytics | Products (ABC), markets, returns, margins, reasons for a change in revenue, risks and opportunities |
+| Customer analytics | RFM segments, retention, repeat purchases, customers at risk |
+| Forecasting | Forecasts with a range, tested against a simple baseline; unusual values; correlations |
+| Reports | PDF and Excel; every figure states its calculation, estimates are marked |
+| AI Copilot | Questions in plain English; works offline with rules, or with Claude |
+| SQL Copilot | Questions to SQL; read-only, checked and run by you |
+| Accounts (optional) | Roles, saved datasets, audit log |
 
-## Setup
+## Setup and start
 
 ```powershell
 conda create -n bi-copilot python=3.12   # only if it does not exist yet
 conda activate bi-copilot
 pip install -r requirements.txt
+python -m streamlit run dashboard/app.py --server.address localhost
 ```
 
-## Run
+Then open http://localhost:8501 and press **Try the sample data**. `python -m` makes sure
+that Streamlit runs from the activated environment.
 
-From the project root:
+Nothing else is needed. Optional settings go into `.env` (copy `.env.example`):
 
-```powershell
-streamlit run dashboard/app.py
-```
+| Optional part | Guide |
+|---|---|
+| Claude API | [docs/AI_SETUP.md](docs/AI_SETUP.md) |
+| MySQL | [docs/DATABASE_SETUP.md](docs/DATABASE_SETUP.md) |
+| Accounts | [docs/ACCOUNTS.md](docs/ACCOUNTS.md) |
+| Azure | [docs/AZURE_DEPLOYMENT.md](docs/AZURE_DEPLOYMENT.md) |
 
-Then open http://localhost:8501.
+More: [user guide and demonstration](docs/USER_GUIDE.md),
+[architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md),
+[build progress](docs/PROGRESS.md).
 
 ## Test
 
 ```powershell
-python -m unittest discover tests
+python tools/run_tests.py
 ```
 
-## Architecture
+## Privacy
 
-```
-upload -> data_loader -> transformer -> data_cleaner -> analytics -> Analytics tab
-                         (optional)     (optional)          |
-                                             |              +-> ai_analyst -> Claude (later)
-                                             +-> column_roles -> kpis -> Dashboard tab
-```
+- Uploads stay in memory. Data is only stored when you press a button for it.
+- Claude is off in every new session. When you switch it on, it receives your question,
+  column names, names such as products, and calculated totals, but no rows and no customer IDs.
+- Secrets come from environment variables or `.env`, which Git ignores.
 
-| Path | Purpose |
-|---|---|
-| `src/data_loader.py` | Turns files (later, MySQL tables) into DataFrames |
-| `src/transformer.py` | Detects column types and converts them on a copy |
-| `src/data_cleaner.py` | Returns a cleaned copy and a report of changes |
-| `src/analytics.py` | Quality checks, statistics and aggregations |
-| `src/column_roles.py` | Finds the date, revenue, order and other columns |
-| `src/kpis.py` | KPI formulas, filters, trends and period comparison |
-| `src/ai_analyst.py` | Integration point for Claude; makes no API calls yet |
-| `dashboard/` | Streamlit user interface only; `kpi_view.py` is the Dashboard tab |
-| `tests/` | Automated tests for the core modules and the dashboard |
-| `data/raw`, `data/processed` | Local datasets; their contents are ignored by Git |
-
-## Configuration and privacy
-
-The current app needs no credentials. For later phases, copy `.env.example` to
-`.env` and fill it in; `.env` is ignored by Git. Uploaded files are processed in
-memory and are not written to disk.
-
-## How the KPIs are calculated
+## How the main KPIs are calculated
 
 | KPI | Formula |
 |---|---|
@@ -85,43 +67,26 @@ memory and are not written to disk.
 | Average order value | Revenue of rows with an order ID ÷ orders with an amount |
 | Customers | Distinct customer IDs, ignoring blanks |
 | Units sold | Sum of quantity |
+| Gross margin | (Revenue − cost) ÷ revenue, over rows that have both |
 
-- Columns are found by name and type. Check them under **Columns used** in the
-  Dashboard tab and correct any that are wrong.
-- Whether an order is a return is decided on the complete order, before any filter.
-- If amounts are in AED and USD, you choose one. This only changes revenue and average
-  order value; the currencies are never added together or converted.
-- A KPI that cannot be calculated is explained, never shown as 0.
+Columns are found by name and type; check them under **Columns used**. A KPI that cannot be
+calculated is explained, never shown as 0. AED and USD are never added together.
 
 ## Known limitations
 
+- Column names are recognised in English; other columns can be chosen by hand.
+- Only AED and USD are recognised as currencies, without exchange rates.
 - Dates and amounts in CSV files are text until you convert them.
-- Only AED and USD are supported, without exchange rates. A plain `$` is read as
-  USD.
-- Amounts such as `1.5M` or `1,23,456` and times with a time zone are reported as
-  not converted.
-- Excel codes that only *look* zero-padded through cell formatting are stored as
-  plain numbers, so their zeros cannot be recovered. Currency shown only by cell
-  formatting is not visible to the app either.
-- The text `NA` is read as a missing value.
-- Conversions last for the current session only.
-- Column names are recognised in English; choose other columns by hand.
-- An earlier period is only compared when the data covers all of it.
+- Conversions belong to the session. With accounts, the converted result can be saved.
+- Forecasts only continue past patterns; seasons need two to three years of data.
+- PDF reports show Western European letters only; the Excel report shows all.
+- Mixed columns (`85123`, `85123A`) become text in MySQL and in saved datasets.
+- No budget-versus-actual comparison and no profit after operating costs.
+- One server process: sessions are lost when it restarts.
 
-## How conversions stay safe
+`CLAUDE.md` contains the full specification, decisions and detailed limitations.
 
-- The uploaded data is never changed; everything is rebuilt from it.
-- Ambiguous values are never guessed. If `03/04/2026` could be April or March, you
-  choose.
-- Each currency gets its own column, such as `Price_AED`, so they cannot be added
-  together by accident.
-- If any value fails, the untouched column is kept as `<column>_original`.
+## Ideas for later
 
-## Roadmap
-
-1. **Foundation** (done)
-2. **Data transformation** (done)
-3. **KPIs and interactive dashboard** (done)
-4. Sales, finance and customer analytics (next)
-
-`CLAUDE.md` contains the full specification and all planned milestones.
+Sign-in with Microsoft Entra ID, PostgreSQL, budgets, more currencies with exchange rates,
+scheduled reports, column names in other languages, an evaluation set for Claude's answers.

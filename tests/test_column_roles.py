@@ -8,6 +8,7 @@ from src.column_roles import (
     ColumnRoles,
     build_roles,
     get_currency,
+    get_id_columns,
     get_role_options,
     suggest_roles,
 )
@@ -71,7 +72,9 @@ class SuggestRolesTests(unittest.TestCase):
     def test_costs_and_rates_are_never_revenue(self):
         names = ["Total Cost", "Sales Tax", "Discount Amount", "Profit Total",
                  "Average Sales", "Sales %", "Target Revenue"]  # fmt: skip
-        self.assertEqual(suggest({name: [1.5] for name in names}), {})
+        # Costs have their own role; they are still never revenue or a price.
+        found = suggest({name: [1.5] for name in names})
+        self.assertEqual(found, {"cost": ("Total Cost",)})
 
     def test_price_is_a_unit_price_and_total_price_is_revenue(self):
         self.assertEqual(suggest({"Price": [1.5]}), {"unit_price": ("Price",)})
@@ -136,6 +139,26 @@ class RoleHelperTests(unittest.TestCase):
         names = ["Price_AED", "price_usd", "Price (USD)", "Price", "Used", "price_aed_2"]
         expected = ["AED", "USD", "USD", None, None, "AED"]
         self.assertEqual([get_currency(name) for name in names], expected)
+
+    def test_id_columns_need_the_name_and_whole_numbers(self):
+        data = pd.DataFrame(
+            {
+                "Customer ID": [17850.0, None],
+                "Units": [1, 2],
+                "Rate No": [1.5, 2.5],
+                "Order ID": ["A1", "A2"],
+            }
+        )
+        self.assertEqual(get_id_columns(data), ["Customer ID"])
+
+    def test_every_id_word_works_for_roles_but_a_phone_is_not_an_id(self):
+        for word in ["ID", "Identifier", "No", "Nr", "Num", "Number", "Code", "Key"]:
+            name = f"Customer {word}"
+            self.assertEqual(suggest({name: ["C1"]}), {"customer": (name,)})
+            # "Num" often means a count, so such a column stays in Analytics.
+            expected = [] if word == "Num" else [name]
+            self.assertEqual(get_id_columns(pd.DataFrame({name: [1]})), expected)
+        self.assertEqual(suggest({"Customer Phone": ["0501234567"]}), {})
 
     def test_build_roles(self):
         roles = build_roles({"date": ("When",), "amount": ("A", "B"), "order": ()})

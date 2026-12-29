@@ -2,7 +2,7 @@
 
 Master specification for this project. Read it before changing anything.
 
-- Sections 1-3 and 10 describe the **goal**. Most of it is not built yet.
+- Sections 1-3 and 10 describe the **goal**.
 - Section 9 is the only place that says what **exists today**.
 - If this file and the code disagree, trust the code, tell the owner, and
   correct this file.
@@ -73,21 +73,21 @@ Status: **Done**, **Partial** or **Planned**. Section 10 gives the order.
 | Feature | Scope | Status |
 |---|---|---|
 | CSV and Excel ingestion | Delimiter and encoding detection, sheet selection | Done |
-| Database ingestion | MySQL first; read-only access | Partial: engine factory only, never tested live |
+| Database ingestion | MySQL; read-only browsing, separate import | Done |
 | Data profiling | Dimensions, types, missing values, duplicates | Done |
-| Data cleaning | Optional steps with a change report | Done (basic) |
+| Data cleaning | Optional steps with a change report; quality report | Done |
 | Data transformation | Dates, AED and USD amounts, percentages, numeric text, identifiers | Done |
 | KPIs and dashboards | KPI cards, trends, filters, period comparison | Done |
-| Sales analytics | Revenue, orders, average order value, top products and regions | Partial: basic KPIs and one breakdown at a time |
-| Finance analytics | Revenue, costs, margins, budget versus actual | Planned |
-| Customer analytics | Segmentation, retention, repeat purchases, lifetime value | Planned |
-| Natural-language analysis | Questions answered from verified calculations | Partial: context builder only, no API calls |
-| SQL Copilot | Plain language to reviewed, read-only SQL | Planned |
-| Forecasting | Forecasts with uncertainty and a baseline comparison | Planned |
-| Anomaly detection | Unusual values, with the reason they were flagged | Planned |
-| Insights and reports | Automated summaries, exportable reports | Planned |
-| Authentication and multi-user SaaS | Accounts, workspaces, roles, data isolation | Planned |
-| Azure deployment | Hosting, secrets, database, monitoring, CI/CD | Planned |
+| Sales analytics | Revenue, orders, average order value, products, markets, returns | Done |
+| Finance analytics | Costs, gross profit, margin; budget versus actual | Partial: no budgets |
+| Customer analytics | Segmentation, retention, repeat purchases, lifetime value | Done |
+| Natural-language analysis | Questions answered from verified calculations | Done; the real API is untested |
+| SQL Copilot | Plain language to reviewed, read-only SQL | Done; the real API is untested |
+| Forecasting | Forecasts with uncertainty and a baseline comparison | Done |
+| Anomaly detection | Unusual values, with the reason they were flagged | Done |
+| Insights and reports | Automated findings, PDF and Excel reports | Done |
+| Authentication and multi-user SaaS | Accounts, roles, data isolation | Partial: optional accounts; no workspaces, export or billing |
+| Azure deployment | Hosting, secrets, database, monitoring | Partial: prepared, never deployed |
 
 ## 4. Technology stack and architecture
 
@@ -106,8 +106,8 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | Configuration | python-dotenv, environment variables |
 | Tests | `unittest` (standard library) |
 
-`anthropic` is installed in the environment, but it is commented out in
-`requirements.txt` and not imported by any code. `pytest` is not installed.
+`anthropic` is only used when the user switches Claude on. `pyarrow` stores saved datasets.
+`pytest` and `reportlab` are not installed.
 
 ### Decisions made
 
@@ -132,18 +132,25 @@ Windows, Python 3.12, Conda environment `bi-copilot`. Version ranges are in
 | The currency choice only affects money | Orders, customers and units do not depend on a currency |
 | Average order value divides by orders that have an amount in that currency | Other orders would pull the average down |
 | Dashboard filters apply to the Dashboard tab only | Data quality must always describe the whole dataset |
+| The Copilot works offline with rules; Claude is switched on by the user | No cost and no data transfer by surprise |
+| SQL on a dataset runs in SQLite in memory | The same guard and templates work without a server |
+| Forecast methods must beat a simple baseline in tests on the past | A complex method is not better by itself |
+| Own small PDF writer | No new package; `reportlab` would add other alphabets but needs approval |
+| Accounts are optional locally and forced by `APP_ENV=production` | One person needs no password; a server must never be open |
+| scrypt from the standard library | A proven algorithm without another package |
+| Sessions live in server memory, without cookies | Nothing to steal; a reload signs out |
+| Only administrators connect to MySQL when accounts are on | Otherwise users could reach internal systems |
+| Azure Container Apps, one replica | WebSockets, HTTPS and Key Vault; sessions live in memory |
 
 ### Decisions still open
 
 Do not assume an answer. Present options and a recommendation to the owner when
 the milestone starts.
 
-- Application database for accounts and saved work (MySQL or PostgreSQL)
-- Authentication provider
-- Whether Streamlit remains the interface for the multi-user product
-- Azure hosting service
-- Forecasting library, and whether new packages are needed at all
-- Pricing, plans and billing
+- Sign-in service such as Microsoft Entra ID (needs `Authlib`) instead of own accounts
+- Whether Streamlit remains the interface for a larger multi-user product
+- `reportlab` for PDF reports in other alphabets
+- Workspaces, plans and billing
 
 ### AI design (for the AI milestones)
 
@@ -170,58 +177,32 @@ the milestone starts.
 
 ```
 AI_Business_Intelligence_Copilot/
-├── data/
-│   ├── raw/                  Local source files (contents ignored by Git)
-│   └── processed/            Local outputs (contents ignored by Git)
-├── src/
-│   ├── __init__.py
-│   ├── data_loader.py
-│   ├── transformer.py
-│   ├── data_cleaner.py
-│   ├── analytics.py
-│   ├── column_roles.py
-│   ├── kpis.py
-│   └── ai_analyst.py
-├── dashboard/
-│   ├── __init__.py
-│   ├── app.py
-│   ├── kpi_view.py
-│   └── chart_style.py
+├── .github/workflows/   Tests on GitHub (no deployment)
+├── .streamlit/          Local server settings
+├── data/                Local files; the contents are ignored by Git
+├── dashboard/           One file for each page, plus shared helpers
+├── deploy/              Azure template
+├── docs/                Guides and PROGRESS.md
+├── src/                 Calculations; no Streamlit
 ├── tests/
-│   ├── test_data_loader.py
-│   ├── test_transformer.py
-│   ├── test_data_cleaner.py
-│   ├── test_analytics.py
-│   ├── test_column_roles.py
-│   ├── test_kpis.py
-│   ├── test_app.py
-│   └── test_kpi_view.py
-├── .env.example
-├── .gitignore
-├── CLAUDE.md
-├── README.md
-└── requirements.txt
+├── tools/               run_tests.py, create_admin.py
+├── Dockerfile, .dockerignore, .env.example, requirements.txt
+└── CLAUDE.md, README.md
 ```
 
-```
-upload -> data_loader -> transformer -> data_cleaner -> analytics -> Analytics tab
-                         (optional)     (optional)          |
-                                             |              +-> ai_analyst -> Claude (later)
-                                             +-> column_roles -> kpis -> Dashboard tab
-```
+`docs/ARCHITECTURE.md` has the data flow and the responsibility of every module. The limits
+that matter most:
 
-| Module | Responsibility | Must not |
-|---|---|---|
-| `src/data_loader.py` | File bytes to DataFrame, protecting codes; `DataLoadError`; `create_mysql_engine()` | Clean or analyse data |
-| `src/transformer.py` | `detect_column_types()`, `find_format()`, and `apply_conversions(df, conversions)`, which returns a `TransformResult` | Change its input, guess, or drop rows |
-| `src/data_cleaner.py` | `clean_data(df, CleaningOptions)` returns `(copy, report)` | Change its input |
-| `src/analytics.py` | Overview, column profile, numeric summary, category totals | Import Streamlit or AI code |
-| `src/column_roles.py` | `suggest_roles()` finds the date, revenue, order and other columns | Choose between equal matches |
-| `src/kpis.py` | `prepare_data()`, filters, KPI formulas, trends, period comparison | Import Streamlit; add currencies together |
-| `src/ai_analyst.py` | API key check; formats summaries as prompt context | Calculate metrics or receive raw rows |
-| `dashboard/app.py` | Page, upload and all tabs except the Dashboard | Contain business calculations |
-| `dashboard/kpi_view.py` | The Dashboard tab | Contain business calculations |
-| `dashboard/chart_style.py` | Chart colour and number formats | Depend on a tab |
+| Module | Must not |
+|---|---|
+| everything in `src/` | Import Streamlit |
+| `transformer.py`, `data_cleaner.py` | Change their input, guess, or drop rows silently |
+| `column_roles.py` | Choose between equal matches |
+| `kpis.py`, `business.py`, `customers.py` | Add currencies together; repeat a formula that exists |
+| `ai_tools.py` | Return rows or real customer IDs |
+| `sql_guard.py` | Accept anything that is not on its lists |
+| `accounts.py` | Query a dataset without the user's ID |
+| `dashboard/*` | Contain business calculations |
 
 Add a new module when a feature has its own responsibility, not before it is
 needed.
@@ -245,8 +226,16 @@ needed.
 - The Dashboard tab only runs while it is open (`st.tabs(on_change="rerun")`). Its
   widgets use `persist_state="page"`, or closing the tab would clear the filters.
 - The Dashboard is a fragment: its widgets do not re-run the other tabs.
-- `st.cache_data` is shared by all sessions of the server. Review this before
-  going multi-user.
+- Words that mark an ID are defined once, in `transformer.py` (`ID_SUFFIXES` and
+  `_ID_LAST_WORDS`).
+- `st.cache_data` is shared by all sessions of the server. Its key must be the complete
+  content, never only a name.
+- `Data and dashboard` holds the tabs; the other pages get a `Source` from `app.py`.
+  `selection.choose_selection()` gives them all the same filters.
+- A question that the offline rules do not fully understand is refused, never half answered.
+- Weeks start on Monday. Incomplete periods are left out of forecasts and report charts.
+- Text from datasets goes through `kpi_view.escape()` before Markdown.
+- Write log entries with `write_audit()`; never put dataset contents or passwords in it.
 - Pandas 3 gives text columns the `str` type, not `object`.
 - Groups without a category are labelled `(missing)` so totals still reconcile.
 
@@ -277,8 +266,9 @@ needed.
 - Use parameterised queries. Never build SQL from user input with string
   formatting.
 - Treat uploads as untrusted. Never execute their contents.
-- Run locally with `--server.address localhost`; by default Streamlit also accepts
-  connections from the local network.
+- Run with `python -m streamlit run dashboard/app.py --server.address localhost`
+  after `conda activate bi-copilot`. A plain `streamlit` can start another Python,
+  and without the address Streamlit also accepts connections from the local network.
 - Before every commit, review the staged files for secrets and datasets.
 
 ### Data privacy
@@ -298,7 +288,8 @@ needed.
 
 ```powershell
 conda activate bi-copilot
-python -m unittest discover tests
+python tools/run_tests.py             # all tests in parallel
+python -m unittest discover tests     # the same tests, slower
 ```
 
 - All tests pass before a milestone is called complete. Report failures honestly.
@@ -329,40 +320,17 @@ python -m unittest discover tests
 
 ## 9. Current status
 
-**Milestone 1 (foundation), Milestone 2 (data transformation) and Milestone 3 (KPIs and
-interactive dashboard) are complete** and merged into `main`. There is no GitHub remote.
+**Milestones 1 to 9 are complete. Milestone 10 covers accounts but not workspaces, and
+Milestone 11 is prepared but not deployed.** Milestones 1 to 3 are merged into `main`; the
+others are on stacked branches, each based on the one before (see `docs/PROGRESS.md`).
+There is no GitHub remote. 337 tests pass on Windows.
 
-Completed:
+Never tried for real, so do not claim that it works:
 
-- CSV upload: comma, semicolon, tab or pipe; UTF-8, UTF-16 and Windows-1252
-- Excel upload (`.xlsx`, `.xlsm`) with sheet selection
-- Preview, dimensions, data types, missing values and duplicate rows
-- Cleaning: column names, spaces, empty rows and columns, duplicates, missing
-  values; change report, return to original, CSV download
-- Descriptive statistics, a histogram, and a category chart (sum, average, median
-  or count)
-- Clear errors for unsupported, empty or damaged files
-- Type detection with match percentage: number, date, currency, percentage, text,
-  identifier
-- Conversion of dates, AED and USD amounts, numbers, percentages, and numbers to
-  identifier text; ambiguous formats require a choice
-- Preview, apply, cancel, undo per column, restore, list of failed values, downloads
-- Leading zeros, phone numbers and very long numbers survive loading
-- Percentages displayed as `30%`, and a warning about numeric-looking text columns
-- Dashboard tab: detected columns that the user can correct; cards for revenue, orders,
-  average order value, customers, units sold and any other numeric column
-- Filters for dates, category, country, product and other columns; comparison with the
-  previous period or the same period last year
-- Daily, monthly and yearly trends, and a top 10 by category; incomplete periods marked
-- One currency at a time for money; notes on returns, missing amounts, undated rows,
-  cleaning effects and order totals repeated on every line
-- 145 passing tests covering loading, transformation, cleaning, analytics, column roles,
-  KPIs and the dashboard
-
-Prepared but not usable yet:
-
-- `create_mysql_engine()`: tested without a server and not connected to the UI
-- `ai_analyst.py`: no API calls, not connected to the UI and has no unit tests
+- A request to the real Claude API
+- Building the container image, or anything on Azure
+- Running on Linux
+- Sign-in with several people at the same time
 
 Known limitations:
 
@@ -373,7 +341,8 @@ Known limitations:
 - In Excel, zeros or currencies that exist only in the cell formatting are not
   visible to the app.
 - The text `NA` is read as missing.
-- Numeric codes and years count as metrics until the user converts them to text.
+- Numeric codes without an ID-like name, and years, count as metrics until the user
+  converts them to text.
 - Excel percentage cells load as plain fractions, so they are not displayed as
   percentages; only columns converted in the app are.
 - Averages of percentages are not weighted, and their sums have no business meaning.
@@ -384,6 +353,8 @@ Known limitations:
   takes several seconds once per upload.
 - Grouping needs a non-numeric column with 50 or fewer distinct values, so a
   numeric year cannot be used.
+- An invoice column with codes longer than one letter (`INV1002` next to `1001`) is still
+  flagged as numeric text, because `GBP1002` looks the same.
 - Column names are recognised in English only; other columns can be chosen by hand.
   Hand-made choices are lost when cleaning renames the column.
 - A comparison needs data for the whole earlier period. If a shop had no sales on the
@@ -393,6 +364,12 @@ Known limitations:
 - With 500,000 rows, a filter took about 1 second and opening the Dashboard about
   3.5 seconds on the development PC, because opening a tab re-runs the page.
 - Dashboard tests do not cover layout; check that in a browser.
+- The offline Copilot only understands typical English questions about the listed KPIs.
+- A forecast needs six active periods; seasons need two to three years.
+- Reports in PDF show Western European letters only, and at most 15 rows of a table.
+- Mixed columns become text in MySQL and in saved datasets.
+- Somebody who knows a user name can lock that account for 15 minutes on purpose.
+- Saved datasets are not encrypted by the app; whoever runs the server can read them.
 
 ## 10. Roadmap
 
@@ -404,13 +381,14 @@ change with the owner's approval.
 | 1 | Foundation | **Done** |
 | 2 | Data transformation | **Done.** Users can convert dates, currency, percentages and numeric text, preview the result, and see every value that failed; ambiguous dates such as `03/04/2026` require a choice; codes can keep leading zeros |
 | 3 | KPIs and interactive dashboard | **Done.** KPI cards, date trends, filters and period comparison use tested functions |
-| 4 | Sales, finance and customer analytics | Builds on the column roles of Milestone 3; each new KPI has a documented, tested formula |
-| 5 | Natural-language analysis | Claude answers from approved calculations, shows its sources, declines unsupported questions, and passes a set of test questions |
-| 6 | Database ingestion | A live MySQL database can be browsed and loaded read-only, with row limits |
-| 7 | SQL Copilot | Reviewed, read-only SQL runs safely; write attempts are blocked in tests |
-| 8 | Forecasting and anomaly detection | Forecasts show uncertainty and are compared with a simple baseline; anomalies explain why they were flagged |
-| 9 | Insights and reports | Exported reports contain only verified numbers |
-| 10 | Authentication and multi-user SaaS | Accounts and workspaces exist, and tests prove one workspace cannot read another's data |
-| 11 | Azure deployment | Automated deployment with managed secrets, HTTPS, monitoring, backups and a cost limit |
+| 4 | Sales, finance and customer analytics | **Done**, without budgets |
+| 5 | Natural-language analysis | **Done**; still needs a paid check with the real API and a set of test questions for Claude |
+| 6 | Database ingestion | **Done**; checked on a temporary MySQL 8.0 server |
+| 7 | SQL Copilot | **Done**; writes are blocked in tests, in SQLite and in MySQL |
+| 8 | Forecasting and anomaly detection | **Done** |
+| 9 | Insights and reports | **Done** |
+| 10 | Authentication and multi-user SaaS | **Partial.** Accounts and proven isolation are done; workspaces and a complete export of a user's data are open |
+| 11 | Azure deployment | **Prepared.** Open: automated deployment, a real deployment, monitoring, a restore test |
 
-**Next: Milestone 4.**
+**Next, with the owner's approval:** merge the branches, one paid Claude test with invented
+data, then a first test deployment.

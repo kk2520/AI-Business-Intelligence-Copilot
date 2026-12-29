@@ -1,0 +1,13 @@
+# Settings for local use. The Dockerfile overrides them for a server.
+[server]
+# Only this computer can open the app.
+address = "localhost"
+# Largest upload in MB.
+maxUploadSize = 200
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Hides the "Deploy" button.
+toolbarMode = "viewer"

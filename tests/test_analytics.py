@@ -48,5 +48,18 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(analytics.get_overview(text_only.head(0)).missing_percent, 0)
 
 
+class TypicalRangeTests(unittest.TestCase):
+    def test_finds_the_range_that_outliers_hide(self):
+        values = pd.Series([*range(1, 1001), -9600, 19152])
+        # Sorted positions 0 to 1001: 0.5% is 5.005 (down to 5), 99.5% is 995.995
+        # (up to 996). Position 0 holds -9600, so position n holds the value n.
+        self.assertEqual(analytics.get_typical_range(values), (5, 996))
+
+    def test_readable_columns_are_left_alone(self):
+        for values in [range(1000), [5] * 999 + [900], [1, 2, 900], [None, None], []]:
+            series = pd.Series(values, dtype="float64")
+            self.assertIsNone(analytics.get_typical_range(series))
+
+
 if __name__ == "__main__":
     unittest.main()

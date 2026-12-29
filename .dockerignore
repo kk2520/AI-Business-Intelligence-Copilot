@@ -1,0 +1,9 @@
+# Only what the Dockerfile copies may enter the image. Never secrets or data.
+*
+!requirements.txt
+!.streamlit
+.streamlit/secrets.toml
+!src
+!dashboard
+!tools
+**/__pycache__

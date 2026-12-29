@@ -19,20 +19,59 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from dashboard.auth_view import (  # noqa: E402
+    require_sign_in,
+    show_settings,
+    write_audit,
+)
 from dashboard.chart_style import (  # noqa: E402
     CHART_COLOR,
     PERCENT_FORMAT,
     get_label_formats,
 )
+from dashboard.business_view import show_business  # noqa: E402
+from dashboard.copilot_view import show_copilot  # noqa: E402
+from dashboard.customer_view import show_customers  # noqa: E402
+from dashboard.forecast_view import show_forecasting  # noqa: E402
 from dashboard.kpi_view import show_dashboard  # noqa: E402
-from src import analytics, data_loader, transformer  # noqa: E402
+from dashboard.database_view import show_database  # noqa: E402
+from dashboard.report_view import show_reports  # noqa: E402
+from dashboard.selection import Source, use_stored_dataset  # noqa: E402
+from dashboard.sql_view import show_sql_copilot  # noqa: E402
+from src import (  # noqa: E402
+    analytics,
+    column_roles,
+    data_loader,
+    quality,
+    sample_data,
+    transformer,
+)
 from src.data_cleaner import (  # noqa: E402
     CleaningOptions,
     clean_data,
     standardize_names,
 )
+from src.report_excel import make_excel  # noqa: E402
+
+DATA_PAGE = "Data and dashboard"
+# Pages that analyse the current dataset.
+ANALYSIS_PAGES = {
+    "Business analytics": show_business,
+    "Customer analytics": show_customers,
+    "Forecasting": show_forecasting,
+    "Executive reports": show_reports,
+    "AI Copilot": show_copilot,
+}
+# Pages that also work without a dataset.
+OTHER_PAGES = {
+    "SQL Copilot": show_sql_copilot,
+    "Database": show_database,
+    "Settings": show_settings,
+}
 
 MAX_CATEGORIES_SHOWN = 10
+# The oldest version with the options this app uses; see requirements.txt.
+MIN_STREAMLIT = (1, 69)
 
 MISSING_VALUE_CHOICES = {
     "Keep them": "keep",
@@ -105,7 +144,16 @@ def main() -> None:
     )
     st.title("AI Business Intelligence Copilot")
     st.caption("Upload a business dataset to check its quality, prepare it and explore it.")
+    if not is_streamlit_supported(st.__version__):
+        show_environment_help()
+        return
 
+    if not require_sign_in():
+        return
+
+    pages = [DATA_PAGE, *ANALYSIS_PAGES, *OTHER_PAGES]
+    st.session_state["page_names"] = pages
+    page = st.sidebar.radio("Go to", pages, key="page")
     try:
         original = load_dataset_from_sidebar()
     except data_loader.DataLoadError as error:
@@ -113,7 +161,11 @@ def main() -> None:
         return
 
     if original is None:
-        st.info("Upload a CSV or Excel file in the sidebar to get started.")
+        if page in OTHER_PAGES:
+            st.header(page)
+            OTHER_PAGES[page](None)
+        else:
+            show_welcome()
         return
 
     result = st.session_state.get("transform_result")
@@ -123,10 +175,22 @@ def main() -> None:
     df = converted if cleaned is None else cleaned
 
     show_dataset_status(is_converted=result is not None, is_cleaned=cleaned is not None)
-    show_overview(df)
     percentages = get_percentage_columns(converted)
+    if page != DATA_PAGE:
+        st.header(page)
+        source = Source(
+            st.session_state["dataset_name"],
+            df,
+            percentages,
+            get_data_version(),
+            st.session_state.get("cleaning_report", []),
+            describe_changes(),
+        )
+        (ANALYSIS_PAGES | OTHER_PAGES)[page](source)
+        return
+    show_overview(df)
 
-    preview, quality, conversion, cleaning, analysis, dashboard = st.tabs(
+    preview, quality_tab, conversion, cleaning, analysis, dashboard = st.tabs(
         [
             "Preview",
             "Data quality",
@@ -140,8 +204,10 @@ def main() -> None:
     )
     with preview:
         show_preview(df, percentages)
-    with quality:
+    with quality_tab:
         show_data_quality(df)
+        if quality_tab.open:
+            show_quality_report(df)
     with conversion:
         show_conversions(original)
     with cleaning:
@@ -160,6 +226,49 @@ def main() -> None:
             )
 
 
+def show_welcome() -> None:
+    """Explain the app while there is no dataset."""
+    st.info("Upload a CSV or Excel file in the sidebar to get started.")
+    st.write("No file at hand? The sample is an invented shop with two years of sales.")
+    st.button("Try the sample data", type="primary", on_click=use_sample_data)
+    steps = {
+        "1. Check": "See missing values, duplicates and types that need attention.",
+        "2. Prepare": "Convert and clean on a copy. Your file never changes.",
+        "3. Understand": "Explore KPIs, products, customers and findings.",
+    }
+    for place, (title, text) in zip(st.columns(3), steps.items()):
+        with place.container(border=True):
+            st.markdown(f"**{title}**")
+            st.write(text)
+
+
+def use_sample_data() -> None:
+    use_stored_dataset(sample_data.SAMPLE_NAME, sample_data.make_sample_data())
+
+
+def is_streamlit_supported(version: str) -> bool:
+    major, minor = version.split(".")[:2]
+    return (int(major), int(minor)) >= MIN_STREAMLIT
+
+
+def show_environment_help() -> None:
+    """Explain how to start the app with the right packages."""
+    needed = ".".join(str(number) for number in MIN_STREAMLIT)
+    st.error(
+        f"This app needs Streamlit {needed} or newer, but it is running on "
+        f"{st.__version__}. It was probably started outside its Conda environment."
+    )
+    st.write("Stop the app with Ctrl+C, then run this in the project folder:")
+    st.code(
+        "conda activate bi-copilot\n"
+        "python -m streamlit run dashboard/app.py --server.address localhost",
+        language="powershell",
+    )
+    # The path shows which Python was used by mistake.
+    st.write("The app is currently running on this Python:")
+    st.code(sys.executable, language=None)
+
+
 def get_data_version() -> tuple:
     """Return a value that changes with every new file, conversion or cleaning."""
     state = st.session_state
@@ -170,15 +279,27 @@ def get_data_version() -> tuple:
     )
 
 
+def describe_changes() -> tuple[str, ...]:
+    """Return every conversion and cleaning step in words, in the order applied."""
+    result = st.session_state.get("transform_result")
+    conversions = [
+        f"{report.column} converted to {report.target} ({', '.join(report.new_columns)})"
+        for report in (result.reports if result else [])
+    ]
+    return (*conversions, *st.session_state.get("cleaning_report", []))
+
+
 def load_dataset_from_sidebar() -> pd.DataFrame | None:
     """Show the upload controls and return the chosen dataset, if any."""
     with st.sidebar:
         st.header("Your data")
-        uploaded = st.file_uploader("CSV or Excel file", type=["csv", "xlsx", "xlsm"])
+        uploaded = st.file_uploader(
+            "CSV or Excel file", type=["csv", "xlsx", "xlsm"],
+            key=f"upload_{st.session_state.get('uploader_number', 0)}",
+        )  # fmt: skip
         st.caption("Files are processed in memory and are not saved to disk.")
         if uploaded is None:
-            restore_original()
-            return None
+            return load_stored_dataset()
 
         content = uploaded.getvalue()
         sheet_name = None
@@ -186,12 +307,31 @@ def load_dataset_from_sidebar() -> pd.DataFrame | None:
             sheet_name = st.selectbox("Sheet", list_excel_sheets(content))
 
     # A different file or sheet makes earlier changes out of date.
-    dataset_id = (uploaded.file_id, sheet_name)
+    name = f"{uploaded.name}, sheet {sheet_name}" if sheet_name else uploaded.name
+    set_dataset((uploaded.file_id, sheet_name), name)
+    return load_file(content, uploaded.name, sheet_name)
+
+
+def load_stored_dataset() -> pd.DataFrame | None:
+    """Return the sample or a database table, if the user opened one."""
+    stored = st.session_state.get("stored_dataset")
+    if stored is None:
+        restore_original()
+        return None
+    dataset_id, name, data = stored
+    st.caption(f"Using: {name}")
+    st.button("Close this dataset", on_click=st.session_state.pop, args=("stored_dataset",))
+    set_dataset(("stored", dataset_id), name)
+    return data
+
+
+def set_dataset(dataset_id: tuple, name: str) -> None:
+    """Remember which dataset is open; another one discards earlier changes."""
     if st.session_state.get("dataset_id") != dataset_id:
         restore_original()
         st.session_state["dataset_id"] = dataset_id
-
-    return load_file(content, uploaded.name, sheet_name)
+        write_audit("dataset in use", "upload" if dataset_id[0] != "stored" else "stored data")
+    st.session_state["dataset_name"] = name
 
 
 def get_percentage_columns(converted: pd.DataFrame) -> list[str]:
@@ -282,6 +422,35 @@ def show_data_quality(df: pd.DataFrame) -> None:
     else:
         st.caption("Every copy is listed, including the first. Showing up to 100 rows.")
         st.dataframe(duplicates.head(100), width="stretch")
+
+
+def show_quality_report(df: pd.DataFrame) -> None:
+    """Show problems and the history of changes, and offer both as a file."""
+    version = get_data_version()
+    if st.session_state.get("quality_report", (None,))[0] != version:
+        # Kept until the data changes, because the checks read every value.
+        with st.spinner("Checking every column..."):
+            issues = quality.find_issues(df)
+            made = quality.build_quality_report(
+                df, st.session_state["dataset_name"], describe_changes(), issues
+            )
+            st.session_state["quality_report"] = (version, issues, make_excel(made))
+    _, issues, excel = st.session_state["quality_report"]
+    st.subheader("Problems to look at")
+    if issues.empty:
+        st.write("No problems found.")
+    else:
+        st.dataframe(issues, width="stretch", hide_index=True)
+        st.caption("These are hints. Nothing is changed until you do it yourself.")
+    st.subheader("Changes since the upload")
+    for number, change in enumerate(describe_changes(), 1):
+        st.text(f"{number}. {change}")  # st.text: column names may contain Markdown.
+    if not describe_changes():
+        st.write("None. This is the data as it was loaded.")
+    st.download_button(
+        "Download quality report", excel, "data_quality_report.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )  # fmt: skip
 
 
 def show_conversions(original: pd.DataFrame) -> None:
@@ -564,6 +733,11 @@ def show_cleaning(converted: pd.DataFrame) -> None:
         )
 
 
+def quote_name(name: str) -> str:
+    """Backticks stop Markdown in a column name from being interpreted."""
+    return f"`{name.replace('`', chr(39))}`"
+
+
 def show_numeric_text_warning(original: pd.DataFrame) -> None:
     """Name the columns that look numeric but are left out because they are text."""
     converted = st.session_state.get("conversions", {})
@@ -574,8 +748,7 @@ def show_numeric_text_warning(original: pd.DataFrame) -> None:
         if detection.is_numeric_text and detection.column not in converted
     ]
     if columns:
-        # Backticks stop Markdown in a column name from being interpreted.
-        names = ", ".join(f"`{name.replace('`', chr(39))}`" for name in columns)
+        names = ", ".join(quote_name(name) for name in columns)
         st.warning(
             f"These columns look numeric but are stored as text: {names}. "
             "They are not included in the numerical analytics below. To include "
@@ -585,6 +758,7 @@ def show_numeric_text_warning(original: pd.DataFrame) -> None:
 
 
 def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
+    df = df.drop(columns=choose_left_out_ids(df))
     numeric_columns = analytics.get_numeric_columns(df)
     if not numeric_columns:
         st.info("This dataset has no numeric columns to analyse.")
@@ -595,8 +769,9 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
 
     st.subheader("Distribution")
     column = st.selectbox("Numeric column", numeric_columns)
+    values = choose_histogram_values(df[column], column in percentages)
     histogram = px.histogram(
-        df, x=column, nbins=30, color_discrete_sequence=[CHART_COLOR]
+        values, x=column, nbins=30, color_discrete_sequence=[CHART_COLOR]
     )
     histogram.update_layout(yaxis_title="Rows", bargap=0.05)
     if column in percentages:
@@ -609,6 +784,42 @@ def show_analytics(df: pd.DataFrame, percentages: list[str]) -> None:
         st.info("No column with 50 or fewer distinct values is available to group by.")
         return
     show_category_chart(df, category_columns, numeric_columns, percentages)
+
+
+def choose_left_out_ids(df: pd.DataFrame) -> list[str]:
+    """Return the numeric ID columns to leave out; the user can include any of them."""
+    ids = column_roles.get_id_columns(df)
+    if not ids:
+        return []
+    included = st.multiselect(
+        "Include columns that look like identifiers",
+        ids,
+        placeholder="None included",
+        help="Their names suggest IDs, and adding up IDs has no meaning. Include a "
+        "column if it holds real numbers, such as sales in a column called Mobile.",
+        # The dataset is part of the key, so a new file starts with none included.
+        key=f"{st.session_state['dataset_id']}-included-ids",
+    )
+    left_out = [name for name in ids if name not in included]
+    if left_out:
+        names = ", ".join(quote_name(name) for name in left_out)
+        st.caption(f"Left out because they look like identifiers: {names}.")
+    return left_out
+
+
+def choose_histogram_values(series: pd.Series, is_percentage: bool) -> pd.DataFrame:
+    """Leave out extreme values that would squeeze all others into one bar."""
+    limits = analytics.get_typical_range(series)
+    if limits is None or st.toggle("Include extreme values"):
+        return series.to_frame()
+    typical = series[series.between(*limits)]
+    low, high = (f"{v:.1%}" if is_percentage else f"{v:,.10g}" for v in limits)
+    st.caption(
+        f"Showing values from {low} to {high}. {series.count() - len(typical):,} of "
+        f"{series.count():,} values are outside this range; the statistics above "
+        "include them."
+    )
+    return typical.to_frame()
 
 
 def show_numeric_summary(summary: pd.DataFrame, percentages: list[str]) -> None:

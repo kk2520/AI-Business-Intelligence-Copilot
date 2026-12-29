@@ -23,7 +23,18 @@ from src.analytics import MISSING_LABEL, Aggregation
 from src.column_roles import ColumnRoles, get_currency
 
 KpiKey = Literal[
-    "revenue", "orders", "average_order_value", "customers", "units_sold", "metric"
+    "revenue",
+    "orders",
+    "average_order_value",
+    "customers",
+    "units_sold",
+    "metric",
+    "gross_revenue",
+    "returns_value",
+    "cost",
+    "gross_profit",
+    "gross_margin",
+    "budget",
 ]
 BUSINESS_KPIS: tuple[KpiKey, ...] = (
     "revenue",
@@ -90,7 +101,8 @@ def prepare_data(
     on its full total in every currency.
 
     The result only has the columns that the roles allow: date, order, customer,
-    quantity, amount, metric. 'order' and 'customer' hold codes instead of IDs.
+    quantity, amount, metric, cost, budget. 'order' and 'customer' hold codes instead
+    of IDs.
     'counts_as_order' is False for orders with a negative total (returns).
 
     Args:
@@ -112,6 +124,12 @@ def prepare_data(
         data["amount"] = amounts[currency]
         has_any_amount = pd.DataFrame(amounts).notna().any(axis=1)
         data["amount_is_unknown"] = ~has_any_amount
+    costs = _get_money(df, roles.cost, roles.quantity, roles.unit_cost)
+    if currency in costs:
+        data["cost"] = costs[currency]
+    budgets = _get_money(df, roles.budget)
+    if currency in budgets:
+        data["budget"] = budgets[currency]
     if roles.order:
         data["order"] = _to_codes(df[roles.order], ignored_ids)
         data["counts_as_order"] = _find_counted_orders(data["order"], amounts)
@@ -122,13 +140,21 @@ def _get_amounts(
     df: pd.DataFrame, roles: ColumnRoles
 ) -> dict[str | None, pd.Series]:
     """Return the revenue of every row, separately for each currency."""
-    if roles.amount:
-        return {get_currency(c): _to_numbers(df[c]) for c in roles.amount}
-    if roles.quantity and roles.unit_price:
-        quantity = _to_numbers(df[roles.quantity])
-        return {
-            get_currency(c): quantity * _to_numbers(df[c]) for c in roles.unit_price
-        }
+    return _get_money(df, roles.amount, roles.quantity, roles.unit_price)
+
+
+def _get_money(
+    df: pd.DataFrame,
+    totals: tuple[str, ...],
+    quantity_column: str | None = None,
+    per_unit: tuple[str, ...] = (),
+) -> dict[str | None, pd.Series]:
+    """Return line totals per currency, from totals or from quantity x unit value."""
+    if totals:
+        return {get_currency(c): _to_numbers(df[c]) for c in totals}
+    if quantity_column and per_unit:
+        quantity = _to_numbers(df[quantity_column])
+        return {get_currency(c): quantity * _to_numbers(df[c]) for c in per_unit}
     return {}
 
 
@@ -264,6 +290,14 @@ def calculate_by_group(
     - customers: distinct customer IDs; blanks are ignored.
     - units_sold: sum of the quantities. Returns reduce it.
     - metric: the chosen aggregation of the chosen column.
+    - gross_revenue: sum of the positive amounts, so revenue before returns.
+    - returns_value: sum of the negative amounts (zero or below). Together with
+      gross_revenue it adds up to revenue.
+    - cost: sum of the line costs, or of quantity x unit cost.
+    - gross_profit: revenue - cost, only over rows that have both.
+    - gross_margin: gross_profit / revenue of those same rows; missing when that
+      revenue is zero or negative.
+    - budget: sum of the budget column.
 
     A result is missing (NaN) when it cannot be calculated, for example because
     every amount is blank or there are no orders to divide by.
@@ -283,6 +317,20 @@ def calculate_by_group(
         counted = data["order"].where(has_both & data["counts_as_order"])
         orders = counted.groupby(groups).nunique()
         return revenue / orders.where(orders > 0)
+    if kpi == "gross_revenue":
+        amounts = data["amount"].clip(lower=0)
+        return _sum_by_group(amounts, groups, data["amount_is_unknown"])
+    if kpi == "returns_value":
+        amounts = data["amount"].clip(upper=0)
+        return _sum_by_group(amounts, groups, data["amount_is_unknown"])
+    if kpi in ("cost", "budget"):
+        return _sum_by_group(data[kpi], groups, data[kpi].isna())
+    if kpi in ("gross_profit", "gross_margin"):
+        profit = (data["amount"] - data["cost"]).groupby(groups).sum(min_count=1)
+        if kpi == "gross_profit":
+            return profit
+        revenue = data["amount"].where(data["cost"].notna()).groupby(groups).sum()
+        return profit / revenue.where(revenue > 0)
     if aggregation == "sum":
         return _sum_by_group(data["metric"], groups, data["metric"].isna())
     return data["metric"].groupby(groups).agg(aggregation).astype("float64")
@@ -305,7 +353,7 @@ def is_total(kpi: KpiKey, aggregation: Aggregation = "sum") -> bool:
     """Return True when "no rows" means 0. Averages have no value without rows."""
     if kpi == "metric":
         return aggregation in ("sum", "count")
-    return kpi != "average_order_value"
+    return kpi not in ("average_order_value", "gross_margin")
 
 
 def calculate_value(
@@ -323,7 +371,7 @@ def get_missing_requirement(roles: ColumnRoles, kpi: KpiKey) -> str:
     """Say which column a KPI needs, or return '' when it can be calculated."""
     needs_revenue = "a revenue column, or both a quantity and a unit price column"
     has_revenue = bool(get_currencies(roles))
-    if kpi == "revenue" and not has_revenue:
+    if kpi in ("revenue", "gross_revenue", "returns_value") and not has_revenue:
         return f"Needs {needs_revenue}."
     if kpi == "orders" and not roles.order:
         return "Needs an order ID column."
@@ -335,6 +383,16 @@ def get_missing_requirement(roles: ColumnRoles, kpi: KpiKey) -> str:
         return "Needs a customer column."
     if kpi == "units_sold" and not roles.quantity:
         return "Needs a quantity column."
+    if kpi == "budget" and not roles.budget:
+        return "Needs a budget column."
+    has_cost = bool(roles.cost or (roles.quantity and roles.unit_cost))
+    if kpi in ("cost", "gross_profit", "gross_margin"):
+        missing = []
+        if not has_cost:
+            missing.append("a total cost column, or both a quantity and a unit cost column")
+        if kpi != "cost" and not has_revenue:
+            missing.append(needs_revenue)
+        return f"Needs {', and '.join(missing)}." if missing else ""
     return ""
 
 
@@ -390,8 +448,10 @@ def calculate_breakdown(
 
 Preset = Literal["all", "last_30_days", "last_month", "last_year"]
 ComparisonMode = Literal["previous", "last_year"]
-Grain = Literal["day", "month", "year"]
-_GRAIN_CODES: dict[Grain, str] = {"day": "D", "month": "M", "year": "Y"}
+Grain = Literal["day", "week", "month", "quarter", "year"]
+_GRAIN_CODES: dict[Grain, str] = {
+    "day": "D", "week": "W", "month": "M", "quarter": "Q", "year": "Y",
+}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -471,11 +531,29 @@ def compare(current: float | None, previous: float | None) -> Change | None:
 
 
 def count_periods(start: date, end: date, grain: Grain) -> int:
-    """Return how many days, months or years a range touches."""
+    """Return how many days, weeks, months, quarters or years a range touches."""
     if grain == "day":
         return (end - start).days + 1
+    if grain == "week":
+        return ((end - start).days + start.weekday()) // 7 + 1
     years = end.year - start.year
+    if grain == "quarter":
+        return 4 * years + (end.month - 1) // 3 - (start.month - 1) // 3 + 1
     return years + 1 if grain == "year" else 12 * years + end.month - start.month + 1
+
+
+def get_period_starts(dates: pd.Series, grain: Grain) -> pd.Series:
+    """Return the first day of the period of each date; blanks stay blank."""
+    if grain == "quarter":  # NumPy has no quarters.
+        months = dates.dt.month - 1
+        starts = get_period_starts(dates, "month").to_numpy().astype("datetime64[M]")
+        starts = starts - (months % 3).fillna(0).astype("int64").to_numpy()
+    elif grain == "week":  # NumPy weeks start on Thursday; these start on Monday.
+        days = dates.to_numpy().astype("datetime64[D]")
+        starts = days - dates.dt.day_of_week.fillna(0).astype("int64").to_numpy()
+    else:
+        starts = dates.to_numpy().astype(f"datetime64[{_GRAIN_CODES[grain]}]")
+    return pd.Series(starts.astype("datetime64[s]"), index=dates.index)
 
 
 def calculate_trend(
@@ -495,10 +573,7 @@ def calculate_trend(
     code = _GRAIN_CODES[grain]
     periods = pd.period_range(start, end, freq=code)
     dates = data["date"].dt.tz_localize(None)
-    groups = dates.to_numpy().astype(f"datetime64[{code}]").astype("datetime64[s]")
-    values = calculate_by_group(
-        data, kpi, pd.Series(groups, index=data.index), aggregation
-    )
+    values = calculate_by_group(data, kpi, get_period_starts(dates, grain), aggregation)
     has_rows = periods.start_time.isin(values.index)
     values = values.reindex(periods.start_time)
     if is_total(kpi, aggregation):
